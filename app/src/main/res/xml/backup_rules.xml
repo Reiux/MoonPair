@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Allowlist: only moonpair_prefs.xml is backed up; moondrop_device_cache.xml is excluded by omission -->
+    <include domain="sharedpref" path="moonpair_prefs.xml" />
+</full-backup-content>

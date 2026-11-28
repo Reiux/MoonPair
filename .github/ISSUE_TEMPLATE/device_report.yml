@@ -1,0 +1,74 @@
+name: Device Compatibility Report
+description: Report test results for a Moondrop Bluetooth or USB-C device (verified or unlisted)
+title: "[Device]: "
+labels: ["device-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing MoonPair on your hardware! Please fill out the details below so we can verify or improve support for your model.
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Moondrop Device Model
+      description: Exact product name (and Bluetooth display name if different)
+      placeholder: e.g. MOONDROP Golden Ages 2 / MOONDROP Dawn Pro 2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection_type
+    attributes:
+      label: Connection Type
+      options:
+        - Bluetooth (TWS / Headphones / Speaker)
+        - USB-C DAC / Amp / DSP Cable
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: MoonPair Version
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Phone Model & Android Version
+      placeholder: e.g. Pixel 9 / Android 16 (Stock)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: working_features
+    attributes:
+      label: Working Features
+      description: Check everything that worked reliably on your device
+      options:
+        - label: Device detected & connected automatically
+        - label: Battery levels accurate (L / R / Case or Single)
+        - label: Noise Control (ANC / Normal / Transparency / Wind / Adaptive)
+        - label: Output Gain / Hardware Volume / Amp Mode
+        - label: Parametric EQ (Read / Live Preview / Apply)
+        - label: Spatial Audio / LED / Prompt Sound / Dual-Device
+        - label: Connection Popup, Notification Controls & Quick Settings Tiles
+
+  - type: textarea
+    id: issues_found
+    attributes:
+      label: Issues, Mismatched Codes, or Missing Controls
+      description: Mention anything that didn't work (e.g., ANC & Transparency swapped, EQ failed to apply, missing gain level)
+      placeholder: Describe any unexpected behavior or note if everything worked cleanly!
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics_log
+    attributes:
+      label: Protocol Diagnostics Log
+      description: Open Settings → Advanced → Protocol Diagnostics, tap Copy, and paste the log here
+      render: text
