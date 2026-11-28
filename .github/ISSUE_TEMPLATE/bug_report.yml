@@ -2,6 +2,7 @@ name: Bug Report
 description: Report a crash, UI glitch, or protocol bug in MoonPair
 title: "[Bug]: "
 labels: ["bug"]
+type: "Bug"
 body:
   - type: input
     id: app_version
@@ -31,6 +32,7 @@ body:
       label: Active Appearance Theme
       options:
         - Material Expressive
+        - HyperOS
         - Acoustic Studio (Champagne Gold)
         - Acoustic Studio (Studio Cyan)
         - Monolith
