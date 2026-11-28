@@ -1,0 +1,229 @@
+name: MoonPair Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EXPECTED_CERT_SHA256: 1f7b3fa0e7764a6d1d1f40514ca4fe8c33f38c2d5907e7f123b39f86350b0524
+
+jobs:
+  verify:
+    name: Verify & Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run Unit Tests & Release Lint
+        run: env -u ANDROID_PREFS_ROOT ./gradlew testDebugUnitTest lintVitalRelease -PallowUnsignedRelease
+
+  release:
+    name: Build & Publish Release
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Java 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Determine Release Tag
+        run: |
+          VERSION=$(grep -oP '^\s*versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1 || true)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Failed to extract versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$VERSION"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)*(-[A-Za-z0-9._-]+)?$ ]]; then
+            echo "::error::Malformed release tag '$TAG'"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          if [[ "$TAG" == *-* ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check tag matches app version
+        run: |
+          VERSION=$(grep -oP '^\s*versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1 || true)
+          if [ -z "$VERSION" ]; then
+            echo "::error::app/build.gradle.kts versionName is empty"
+            exit 1
+          fi
+          if [ "v$VERSION" != "$RELEASE_TAG" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match app/build.gradle.kts versionName v$VERSION"
+            exit 1
+          fi
+
+      - name: Setup keystore
+        env:
+          KS_BASE64: ${{ secrets.MOONPAIR_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.MOONPAIR_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOONPAIR_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MOONPAIR_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_BASE64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing signing secrets (MOONPAIR_KEYSTORE_BASE64, MOONPAIR_STORE_PASSWORD, MOONPAIR_KEY_ALIAS, MOONPAIR_KEY_PASSWORD)"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KS_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/moonpair-release.jks"
+
+      - name: Build Signed Release & Debug APKs
+        env:
+          MOONPAIR_STORE_FILE: ${{ runner.temp }}/moonpair-release.jks
+          MOONPAIR_STORE_PASSWORD: ${{ secrets.MOONPAIR_STORE_PASSWORD }}
+          MOONPAIR_KEY_ALIAS: ${{ secrets.MOONPAIR_KEY_ALIAS }}
+          MOONPAIR_KEY_PASSWORD: ${{ secrets.MOONPAIR_KEY_PASSWORD }}
+        run: env -u ANDROID_PREFS_ROOT ./gradlew assembleRelease assembleDebug
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/moonpair-release.jks"
+
+      - name: Verify release signature
+        run: |
+          RELEASE_APK="app/build/outputs/apk/release/MoonPair-${RELEASE_TAG}-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "::error::Release APK not found at $RELEASE_APK"
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER=""
+          if [ -n "$SDK_ROOT" ]; then
+            APKSIGNER=$(ls -d "$SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)
+          fi
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner tool not found"
+            exit 1
+          fi
+          VERIFY_OUT=$("$APKSIGNER" verify --print-certs "$RELEASE_APK")
+          CERT_DIGEST=$(printf '%s\n' "$VERIFY_OUT" | awk 'tolower($0) ~ /certificate sha-256 digest/ && !found {d=$NF; found=1} END {if (found) print d}')
+          if [ -z "$CERT_DIGEST" ]; then
+            echo "::error::Failed to extract certificate SHA-256 digest from $RELEASE_APK"
+            exit 1
+          fi
+          LOWER_ACTUAL=$(echo "$CERT_DIGEST" | tr '[:upper:]' '[:lower:]')
+          LOWER_EXPECTED=$(echo "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]')
+          if [ "$LOWER_ACTUAL" != "$LOWER_EXPECTED" ]; then
+            echo "::error::Signature mismatch: expected $LOWER_EXPECTED, got $LOWER_ACTUAL"
+            exit 1
+          fi
+          echo "CERT_SHA256=$CERT_DIGEST" >> "$GITHUB_ENV"
+
+      - name: Stage assets
+        run: |
+          mkdir -p dist
+          RELEASE_NAME="MoonPair-${RELEASE_TAG}-release.apk"
+          DEBUG_NAME="MoonPair-${RELEASE_TAG}-debug.apk"
+          cp "app/build/outputs/apk/release/${RELEASE_NAME}" "dist/${RELEASE_NAME}"
+          cp "app/build/outputs/apk/debug/${DEBUG_NAME}" "dist/${DEBUG_NAME}"
+          echo "RELEASE_APK_NAME=${RELEASE_NAME}" >> "$GITHUB_ENV"
+          echo "DEBUG_APK_NAME=${DEBUG_NAME}" >> "$GITHUB_ENV"
+
+      - name: Write release notes
+        run: |
+          mkdir -p dist
+          NOTES_FILE=".github/release-notes/$RELEASE_TAG.md"
+          if [ -f "$NOTES_FILE" ]; then
+            cat "$NOTES_FILE" > dist/notes.md
+          else
+            if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+              TARGET_REF="$RELEASE_TAG"
+            else
+              TARGET_REF="HEAD"
+            fi
+            PREV_TAG=$(git describe --tags --abbrev=0 "${TARGET_REF}^" 2>/dev/null || true)
+            if [ -n "$PREV_TAG" ]; then
+              RAW_LOG=$(git log "$PREV_TAG..$TARGET_REF" --pretty=format:'- %s')
+            else
+              RAW_LOG=$(git log -n 10 "$TARGET_REF" --pretty=format:'- %s')
+            fi
+            FILTERED_LOG=$(printf '%s\n' "$RAW_LOG" | grep -vE '^- (ci|chore|docs)([:\(].*)?$' || true)
+
+            echo "### Changes" > dist/notes.md
+            if [ -n "$(echo "$FILTERED_LOG" | tr -d '[:space:]')" ]; then
+              echo "$FILTERED_LOG" >> dist/notes.md
+            else
+              echo "- Initial release." >> dist/notes.md
+            fi
+          fi
+
+          APK_SHA256=$(sha256sum "dist/${RELEASE_APK_NAME}" | awk '{print $1}')
+          DEBUG_APK_SHA256=$(sha256sum "dist/${DEBUG_APK_NAME}" | awk '{print $1}')
+
+          echo "" >> dist/notes.md
+          echo "### Verification" >> dist/notes.md
+          echo "- **Release APK Certificate SHA-256:** \`$CERT_SHA256\`" >> dist/notes.md
+          echo "- \`${DEBUG_APK_NAME}\` is signed with the debug key and is for testing only." >> dist/notes.md
+          echo "" >> dist/notes.md
+          echo '```text' >> dist/notes.md
+          echo "$APK_SHA256  ${RELEASE_APK_NAME}" >> dist/notes.md
+          echo "$DEBUG_APK_SHA256  ${DEBUG_APK_NAME}" >> dist/notes.md
+          echo '```' >> dist/notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MoonPair ${{ env.RELEASE_TAG }}
+          body_path: dist/notes.md
+          files: |
+            dist/${{ env.RELEASE_APK_NAME }}
+            dist/${{ env.DEBUG_APK_NAME }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          make_latest: ${{ env.IS_PRERELEASE != 'true' }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notif_text_primary">#E3E2E9</color>
+    <color name="notif_text_secondary">#C5C6D0</color>
+    <color name="notif_pill_active_bg">#B0C6FF</color>
+    <color name="notif_pill_active_fg">#002D6F</color>
+    <color name="notif_pill_inactive_bg">#2D303A</color>
+    <color name="notif_pill_inactive_fg">#E3E2E9</color>
+    <color name="notif_badge_bg">#1F428F</color>
+    <color name="notif_badge_fg">#D9E2FF</color>
+</resources>

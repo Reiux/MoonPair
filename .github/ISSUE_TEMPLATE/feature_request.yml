@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest a new feature, device profile, or UI improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Clearly describe what you would like to see added or improved
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Use Case / Why This Helps
+      description: Explain how this would improve your workflow or device experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context or Mockups
+      description: Optional links, references, or screenshots

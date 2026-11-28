@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MOONDROP Echo-A (WalkPlay Scheme 11, VID 0x3302, PID 0x12C5) -->
+    <usb-device vendor-id="13058" product-id="4805" />
+
+    <!-- MOONDROP Official USB Vendor ID (0x35D8): SPV, JieliUSB, Synopsys Freeman3, Jiu DSP -->
+    <usb-device vendor-id="13784" />
+
+    <!-- MOONDROP CHU2 DSP (Jiu 5-band USB DSP, VID 0x31B2, PID 0x0113) -->
+    <usb-device vendor-id="12722" product-id="275" />
+
+    <!-- Comture / Savitech USB DACs (0x2FC6): DAWN PRO, DAWN 4.4/3.5, Moonriver2 Ti -->
+    <usb-device vendor-id="12230" />
+
+    <!-- Conexant / Synopsys USB Audio (0x0572): FreeDSP, MAY, ECHO-B, DUSK-SP, Starlight -->
+    <usb-device vendor-id="1394" />
+</resources>
