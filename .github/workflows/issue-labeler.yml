@@ -1,0 +1,78 @@
+name: Issue Auto-Labeler
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  auto-label:
+    name: Apply Hardware Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Classify Issue Labels
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            if (!issue) return;
+
+            const title = (issue.title || "").trim();
+            const body = (issue.body || "").trim();
+            const text = `${title}\n${body}`;
+
+            // Extract specific form sections when present
+            const getSection = (heading) => {
+              const rx = new RegExp(`###\\s*${heading}\\s*\\n+([\\s\\S]*?)(?=\\n###\\s|$)`, "i");
+              const m = body.match(rx);
+              return m ? m[1].trim() : "";
+            };
+
+            const connectionType = getSection("Connection Type");
+            const connectedDevice = getSection("Connected Moondrop Device \\(if applicable\\)");
+            const deviceModel = getSection("Moondrop Device Model");
+            const deviceContext = `${title}\n${connectionType}\n${connectedDevice}\n${deviceModel}`;
+
+            const labelsToAdd = new Set();
+
+            // 1. Exact dropdown matching for Device Compatibility Reports
+            if (/^Bluetooth\b/i.test(connectionType)) {
+              labelsToAdd.add("bluetooth");
+            }
+            if (/^USB-C\b/i.test(connectionType)) {
+              labelsToAdd.add("usb-dac");
+            }
+
+            // 2. USB-C DAC / Amp / DSP keywords (avoiding common English words like bare "may", "click", "position")
+            const usbPattern = /\b(usb(?:-?c|\s+otg|\s+dac|\s+hid|\s+audio)?|dac|dongle|echo-?a|echo-?b|echo-?bp|dawn\s*pro\s*2?|dawn\s*(?:3\.5|4\.4)|moonriver\s*(?:2\s*ti|3)|freedsp(?:\s*(?:pro|mini))?|chu\s*2\s*dsp|cdsp|moondrop\s+jiu|moondrop\s+may|moondrop\s+rays|x\s*ag\s*rays|marigold|dusk-?sp|starlight|moondrop\s+click|moondrop\s+position|e\.?s\.?\s*combo|blue\s*rose|dha15|gm01\s*pro|gaming\s*maestro|old\s*fashioned|spv|comture|synopsys|freeman3|walkplay)\b/i;
+
+            // 3. Bluetooth TWS / Headphone / Protocol keywords (avoiding bare "edge", "pill", "dots")
+            const btPattern = /\b(bluetooth|tws|earbuds?|anc|transparency\s*mode|anti-?wind|gaia|rfcomm|spp|ble\s*gatt|ldac|lhdc|lc3|multipoint|dual-?device|space\s*travel(?:\s*2(?:\s*ultra)?)?|pudding|md-tws-056|golden\s*ages(?:\s*2)?|robin(?:'s)?|moca|nekocake|ultrasonic|klukai|yasuno\s*kiyono|space\s*force|moon\s*travel|gray\s*raven|susanoo|sparxie|mirage|moondrop\s+dots|the\s*garden|u\.?c\.?t\.?s\.?|moondrop\s+pill|moondrop\s+alice|moondrop\s+sparks|laplace-?oba|zzz-?angels|moondrop\s+edge|edge\s*2|singer\s*headphone|bianca|nicole\s*reeyn|evo\s*2|moondrop\s+voyager|littlewhite|mm3a|bluetrum|jieli|airoha)\b/i;
+
+            // Only run keyword fallback on sections not already answered by Connection Type dropdown
+            if (!connectionType) {
+              if (usbPattern.test(deviceContext) || usbPattern.test(text)) {
+                labelsToAdd.add("usb-dac");
+              }
+              if (btPattern.test(deviceContext) || btPattern.test(text)) {
+                labelsToAdd.add("bluetooth");
+              }
+            }
+
+            const existing = new Set((issue.labels || []).map((l) => l.name));
+            const missing = [...labelsToAdd].filter((l) => !existing.has(l));
+            if (missing.length === 0) {
+              core.info("No new hardware labels to add.");
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              labels: missing,
+            });
+            core.info(`Added labels: ${missing.join(", ")}`);
