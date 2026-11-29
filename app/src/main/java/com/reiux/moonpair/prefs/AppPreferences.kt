@@ -133,6 +133,7 @@ data class AppSettings(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val autoPopupEnabled: Boolean = true,
     val nearbyPairingPopupEnabled: Boolean = true,
+    val backgroundMonitorEnabled: Boolean = true,
     val hideOnLockScreen: Boolean = true,
     val hideInLandscape: Boolean = true,
     val ongoingNotificationEnabled: Boolean = true,
@@ -188,6 +189,7 @@ object AppPreferences {
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_AUTO_POPUP = "auto_popup"
     private const val KEY_NEARBY_PAIRING_POPUP = "nearby_pairing_popup"
+    private const val KEY_BG_MONITOR = "background_monitor_enabled"
     private const val KEY_HIDE_LOCKSCREEN = "hide_lockscreen"
     private const val KEY_ST2_BLACK = "space_travel_2_black"
     private const val KEY_ST1_WHITE = "space_travel_1_white"
@@ -284,6 +286,7 @@ object AppPreferences {
                 appLanguage = AppLanguage.fromTag(sp.getString(KEY_APP_LANGUAGE, null)),
                 autoPopupEnabled = sp.getBoolean(KEY_AUTO_POPUP, true),
                 nearbyPairingPopupEnabled = sp.getBoolean(KEY_NEARBY_PAIRING_POPUP, true),
+                backgroundMonitorEnabled = sp.getBoolean(KEY_BG_MONITOR, true),
                 hideOnLockScreen = sp.getBoolean(KEY_HIDE_LOCKSCREEN, true),
                 hideInLandscape = sp.getBoolean(KEY_HIDE_LANDSCAPE, true),
                 ongoingNotificationEnabled = sp.getBoolean(KEY_ONGOING_NOTIF, true),
@@ -405,6 +408,12 @@ object AppPreferences {
         init(context)
         prefs?.edit()?.putBoolean(KEY_NEARBY_PAIRING_POPUP, enabled)?.apply()
         _settings.update { it.copy(nearbyPairingPopupEnabled = enabled) }
+    }
+
+    fun setBackgroundMonitorEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_BG_MONITOR, enabled)?.apply()
+        _settings.update { it.copy(backgroundMonitorEnabled = enabled) }
     }
 
     fun setSpaceTravel2Black(context: Context, enabled: Boolean) {

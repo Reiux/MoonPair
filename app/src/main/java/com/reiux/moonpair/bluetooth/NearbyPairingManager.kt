@@ -83,8 +83,7 @@ internal class NearbySightingTracker(
     private val requiredHits: Int = DEFAULT_REQUIRED_HITS,
     private val hitWindowMs: Long = DEFAULT_HIT_WINDOW_MS,
     private val staleSightingMs: Long = DEFAULT_STALE_SIGHTING_MS,
-    private val dismissCooldownMs: Long = DEFAULT_DISMISS_COOLDOWN_MS,
-    private val launchCooldownMs: Long = DEFAULT_LAUNCH_COOLDOWN_MS,
+    private val reappearGapMs: Long = DEFAULT_REAPPEAR_GAP_MS,
     private val maxTrackedDevices: Int = DEFAULT_MAX_TRACKED_DEVICES,
 ) {
     private data class SightingRecord(
@@ -96,7 +95,7 @@ internal class NearbySightingTracker(
 
     private val lock = Any()
     private val sightings = LinkedHashMap<String, SightingRecord>()
-    private val cooldownUntilMs = HashMap<String, Long>()
+    private val suppressedLastSeenMs = HashMap<String, Long>()
 
     fun recordSighting(
         macAddress: String,
@@ -116,11 +115,20 @@ internal class NearbySightingTracker(
         if (!DeviceProfiles.isMoondropBtDevice(cleanName)) return SightingDecision.Ignored
 
         synchronized(lock) {
-            pruneStaleLocked(nowMs)
-            val blockedUntil = cooldownUntilMs[cleanMac]
-            if (blockedUntil != null && nowMs < blockedUntil) {
-                return SightingDecision.Ignored
+            val lastSuppressed = suppressedLastSeenMs[cleanMac]
+            if (lastSuppressed != null) {
+                if (nowMs - lastSuppressed < reappearGapMs) {
+                    // Device is still continuously advertising from the dismissed/launched session;
+                    // slide the presence timestamp forward so it stays quiet until put back in the case.
+                    suppressedLastSeenMs[cleanMac] = nowMs
+                    return SightingDecision.Ignored
+                } else {
+                    // Device went silent for >= reappearGapMs (e.g. put back in case) and reappeared.
+                    suppressedLastSeenMs.remove(cleanMac)
+                }
             }
+
+            pruneStaleLocked(nowMs)
 
             val prev = sightings[cleanMac]
             val nextRecord = if (prev == null || nowMs - prev.windowStartMs > hitWindowMs) {
@@ -141,7 +149,8 @@ internal class NearbySightingTracker(
 
             if (nextRecord.hits >= requiredHits) {
                 sightings.remove(cleanMac)
-                cooldownUntilMs[cleanMac] = nowMs + launchCooldownMs
+                suppressedLastSeenMs[cleanMac] = nowMs
+                enforceSuppressionBoundsLocked(nowMs)
                 val profile = DeviceProfiles.resolveBt(cleanName)
                 val displayModel = if (profile.keyword != "DEFAULT") profile.displayModel else cleanName
                 return SightingDecision.TriggerPopup(
@@ -161,8 +170,8 @@ internal class NearbySightingTracker(
         if (cleanMac.isEmpty()) return
         synchronized(lock) {
             sightings.remove(cleanMac)
-            cooldownUntilMs[cleanMac] = nowMs + dismissCooldownMs
-            enforceCooldownBoundsLocked(nowMs)
+            suppressedLastSeenMs[cleanMac] = nowMs
+            enforceSuppressionBoundsLocked(nowMs)
         }
     }
 
@@ -170,7 +179,7 @@ internal class NearbySightingTracker(
         val cleanMac = macAddress.trim().uppercase(Locale.US)
         if (cleanMac.isEmpty()) return
         synchronized(lock) {
-            cooldownUntilMs.remove(cleanMac)
+            suppressedLastSeenMs.remove(cleanMac)
             sightings.remove(cleanMac)
         }
     }
@@ -178,7 +187,7 @@ internal class NearbySightingTracker(
     fun clearAll() {
         synchronized(lock) {
             sightings.clear()
-            cooldownUntilMs.clear()
+            suppressedLastSeenMs.clear()
         }
     }
 
@@ -189,9 +198,9 @@ internal class NearbySightingTracker(
                 sIter.remove()
             }
         }
-        val cIter = cooldownUntilMs.entries.iterator()
+        val cIter = suppressedLastSeenMs.entries.iterator()
         while (cIter.hasNext()) {
-            if (nowMs >= cIter.next().value) {
+            if (nowMs - cIter.next().value >= reappearGapMs) {
                 cIter.remove()
             }
         }
@@ -204,11 +213,11 @@ internal class NearbySightingTracker(
         }
     }
 
-    private fun enforceCooldownBoundsLocked(nowMs: Long) {
+    private fun enforceSuppressionBoundsLocked(nowMs: Long) {
         pruneStaleLocked(nowMs)
-        while (cooldownUntilMs.size > maxTrackedDevices * 2) {
-            val earliestKey = cooldownUntilMs.entries.minByOrNull { it.value }?.key ?: break
-            cooldownUntilMs.remove(earliestKey)
+        while (suppressedLastSeenMs.size > maxTrackedDevices * 2) {
+            val oldestKey = suppressedLastSeenMs.entries.minByOrNull { it.value }?.key ?: break
+            suppressedLastSeenMs.remove(oldestKey)
         }
     }
 
@@ -216,10 +225,9 @@ internal class NearbySightingTracker(
         const val DEFAULT_MIN_RSSI_DBM = -72
         const val MAX_PLAUSIBLE_RSSI_DBM = 10
         const val DEFAULT_REQUIRED_HITS = 2
-        const val DEFAULT_HIT_WINDOW_MS = 3_500L
+        const val DEFAULT_HIT_WINDOW_MS = 6_500L
         const val DEFAULT_STALE_SIGHTING_MS = 15_000L
-        const val DEFAULT_DISMISS_COOLDOWN_MS = 10 * 60_000L
-        const val DEFAULT_LAUNCH_COOLDOWN_MS = 20_000L
+        const val DEFAULT_REAPPEAR_GAP_MS = 7_000L
         const val DEFAULT_MAX_TRACKED_DEVICES = 32
 
         /**
@@ -476,10 +484,8 @@ object NearbyPairingManager {
         } ?: return
 
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
-            .setNumOfMatches(ScanSettings.MATCH_NUM_ONE_ADVERTISEMENT)
             .build()
 
         try {

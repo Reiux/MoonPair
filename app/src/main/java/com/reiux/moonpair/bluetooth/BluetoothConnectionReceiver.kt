@@ -27,7 +27,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         AppPreferences.init(context)
 
         if (action == Intent.ACTION_BOOT_COMPLETED) {
-            if (AppPreferences.settings.value.autoPopupEnabled &&
+            if (AppPreferences.settings.value.backgroundMonitorEnabled &&
                 BluetoothMonitorService.canStartConnectedDeviceFgs(context)
             ) {
                 try {
@@ -96,6 +96,12 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         when (action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 MoondropStateStore.log("ACL connected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
+                if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                    !MoondropStateStore.state.value.isMonitoring &&
+                    BluetoothMonitorService.canStartConnectedDeviceFgs(context)
+                ) {
+                    BluetoothMonitorService.start(context)
+                }
                 DeviceArtworkCache.prefetchAsync(context, deviceName ?: "")
                 MoondropProtocolClient.refreshKnownDevices(context)
                 // Wait 1100ms so Android's SDP + A2DP + HFP + encryption completes before SPP opens
@@ -109,6 +115,12 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                 if (profileState == BluetoothProfile.STATE_CONNECTED) {
                     MoondropStateStore.log("A2DP connected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
+                    if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                        !MoondropStateStore.state.value.isMonitoring &&
+                        BluetoothMonitorService.canStartConnectedDeviceFgs(context)
+                    ) {
+                        BluetoothMonitorService.start(context)
+                    }
                     DeviceArtworkCache.prefetchAsync(context, deviceName ?: "")
                     MoondropProtocolClient.refreshKnownDevices(context)
                     MoondropProtocolClient.inspectDevice(context, device, forceReconnect = false, delayMs = 700L)

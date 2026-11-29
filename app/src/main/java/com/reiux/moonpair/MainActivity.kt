@@ -686,6 +686,11 @@ private fun MoonPairApp(
                 hasBluetoothPermissions = granted
                 hasOverlayPermission = Settings.canDrawOverlays(context)
                 if (granted) {
+                    if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                        !MoondropStateStore.state.value.isMonitoring
+                    ) {
+                        BluetoothMonitorService.start(context)
+                    }
                     MoondropProtocolClient.refreshStatusNow(
                         context = context,
                         userInitiated = false,
@@ -712,7 +717,9 @@ private fun MoonPairApp(
     ) { _ ->
         hasBluetoothPermissions = checkBluetoothPermissions()
         if (hasBluetoothPermissions) {
-            BluetoothMonitorService.start(context)
+            if (AppPreferences.settings.value.backgroundMonitorEnabled) {
+                BluetoothMonitorService.start(context)
+            }
             scanPairedMoondrop(context)
         }
     }
@@ -2207,6 +2214,7 @@ private fun MoonPairApp(
                             hasOverlayPermission = hasOverlayPermission,
                             onOpenThemeSettings = onOpenThemeSettings,
                             onToggleMonitor = { enabled ->
+                                AppPreferences.setBackgroundMonitorEnabled(context, enabled)
                                 if (enabled) {
                                     if (!hasBluetoothPermissions) {
                                         permissionLauncher.launch(requiredPermissions)
