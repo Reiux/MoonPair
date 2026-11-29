@@ -123,7 +123,7 @@ class MoondropProtocolTest {
         assertEquals(70, singleLeft.displayLeftBattery)
         assertNull(singleLeft.displayRightBattery)
 
-        // Before GAIA reports either side, fallback to overallBattery is allowed
+        // Before GAIA reports either side (and not currently handshaking over GAIA), fallback to overallBattery is allowed
         val preGaia = MoondropDeviceState(
             leftBattery = null,
             rightBattery = null,
@@ -131,6 +131,27 @@ class MoondropProtocolTest {
         )
         assertEquals(85, preGaia.displayLeftBattery)
         assertEquals(85, preGaia.displayRightBattery)
+
+        // While GAIA is connecting/handshaking on a dual-earbud TWS model, do NOT mirror HFP overallBattery
+        // onto both earbuds (prevents a 1-2s flash of both buds online when only one earbud was removed).
+        val handshaking = MoondropDeviceState(
+            isConnecting = true,
+            leftBattery = null,
+            rightBattery = null,
+            overallBattery = 100,
+        )
+        assertNull(handshaking.displayLeftBattery)
+        assertNull(handshaking.displayRightBattery)
+
+        val gaiaAwaitingFirstBattery = MoondropDeviceState(
+            isConnecting = false,
+            protocolType = ProtocolType.GAIA_RFCOMM,
+            leftBattery = null,
+            rightBattery = null,
+            overallBattery = 100,
+        )
+        assertNull(gaiaAwaitingFirstBattery.displayLeftBattery)
+        assertNull(gaiaAwaitingFirstBattery.displayRightBattery)
     }
 
     @Test

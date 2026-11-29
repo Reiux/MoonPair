@@ -442,12 +442,30 @@ data class MoondropDeviceState(
      * Per-earbud battery for UI display: once GAIA reports at least one earbud's battery,
      * an offline earbud (`null`) stays `null` (displaying "Offline") instead of falling back
      * to Android's HFP `overallBattery` (which mirrors the other online earbud's 100%!).
+     * Also avoids mirroring HFP onto both earbuds while GAIA is actively connecting/handshaking
+     * on dual-earbud TWS models so single-earbud removal doesn't briefly flash both buds online.
      */
+    private val allowHfpBatteryFallback: Boolean
+        get() = isSingleBattery || isUsbDevice || isSpeaker ||
+            (!isConnecting && protocolType != ProtocolType.GAIA_RFCOMM && protocolType != ProtocolType.GAIA_BLE)
+
     val displayLeftBattery: Int?
-        get() = if (leftBattery != null || rightBattery != null) leftBattery else overallBattery
+        get() = if (leftBattery != null || rightBattery != null) {
+            leftBattery
+        } else if (allowHfpBatteryFallback) {
+            overallBattery
+        } else {
+            null
+        }
 
     val displayRightBattery: Int?
-        get() = if (leftBattery != null || rightBattery != null) rightBattery else overallBattery
+        get() = if (leftBattery != null || rightBattery != null) {
+            rightBattery
+        } else if (allowHfpBatteryFallback) {
+            overallBattery
+        } else {
+            null
+        }
 
     private val resolvedProfile: DeviceProfile
         get() = if (isUsbDevice) DeviceProfiles.resolve(deviceName) else DeviceProfiles.resolveBt(deviceName)
