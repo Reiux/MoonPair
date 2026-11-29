@@ -170,6 +170,7 @@ class BluetoothMonitorService : Service() {
             com.reiux.moonpair.service.PerAppProfileMonitor.start(this)
         }
         checkAlreadyConnectedDevices()
+        NearbyPairingManager.startMonitoring(this)
     }
 
     @SuppressLint("MissingPermission")
@@ -226,6 +227,7 @@ class BluetoothMonitorService : Service() {
         if (!canStartConnectedDeviceFgs(this) || !hasPersistentBluetoothFgsPermission(this)) {
             return START_NOT_STICKY
         }
+        NearbyPairingManager.refreshScanningState(this)
         return START_STICKY
     }
 
@@ -240,6 +242,7 @@ class BluetoothMonitorService : Service() {
                 unregisterReceiver(usbReceiver)
             } catch (_: IllegalArgumentException) {
             }
+            NearbyPairingManager.stopMonitoring(this)
             com.reiux.moonpair.service.PerAppProfileMonitor.stop()
             MoondropStateStore.update { it.copy(isMonitoring = false) }
             MoondropStateStore.log("Background monitor stopped")
@@ -622,6 +625,50 @@ class BluetoothMonitorService : Service() {
                     .setSmallIcon(R.drawable.ic_qs_earbuds)
                     .setContentTitle(lctx.getString(R.string.app_name))
                     .setContentText(lctx.getString(R.string.notif_tap_controls))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
+                builder
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setPublicVersion(publicNotification)
+            }
+            nm.notify(POPUP_NOTIFICATION_ID, builder.build())
+        }
+
+        fun postNearbyPopupNotification(context: Context, displayModel: String, isAlreadyBonded: Boolean) {
+            val lctx = LocaleHelper.wrapContext(context)
+            ensureChannels(context)
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val popupIntent = Intent(context, PopupActivity::class.java).apply {
+                putExtra(PopupActivity.EXTRA_IS_PREVIEW, false)
+                putExtra(PopupActivity.EXTRA_NEARBY_MODE, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                context,
+                2,
+                popupIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val body = lctx.getString(
+                if (isAlreadyBonded) R.string.nearby_status_ready_to_connect else R.string.nearby_status_ready_to_pair,
+            )
+            val prefs = AppPreferences.settings.value
+            val builder = NotificationCompat.Builder(context, POPUP_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_qs_earbuds)
+                .setContentTitle(displayModel)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+            if (prefs.hideOnLockScreen) {
+                builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            } else {
+                val publicNotification = NotificationCompat.Builder(context, POPUP_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_qs_earbuds)
+                    .setContentTitle(lctx.getString(R.string.app_name))
+                    .setContentText(body)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

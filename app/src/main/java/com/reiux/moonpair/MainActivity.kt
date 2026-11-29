@@ -2217,8 +2217,18 @@ private fun MoonPairApp(
                                     BluetoothMonitorService.stop(context)
                                 }
                             },
-                            onToggleAutoPopup = { AppPreferences.setAutoPopup(context, it) },
-                            onToggleHideLockscreen = { AppPreferences.setHideOnLockScreen(context, it) },
+                            onToggleAutoPopup = {
+                                AppPreferences.setAutoPopup(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
+                            onToggleNearbyPairingPopup = {
+                                AppPreferences.setNearbyPairingPopup(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
+                            onToggleHideLockscreen = {
+                                AppPreferences.setHideOnLockScreen(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
                             onToggleHideLandscape = { AppPreferences.setHideInLandscape(context, it) },
                             onToggleOngoingNotif = {
                                 AppPreferences.setOngoingNotification(context, it)
@@ -5801,6 +5811,7 @@ private fun SettingsTabScreen(
     onOpenThemeSettings: () -> Unit,
     onToggleMonitor: (Boolean) -> Unit,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleNearbyPairingPopup: (Boolean) -> Unit,
     onToggleHideLockscreen: (Boolean) -> Unit,
     onToggleHideLandscape: (Boolean) -> Unit,
     onToggleOngoingNotif: (Boolean) -> Unit,
@@ -6048,6 +6059,7 @@ private fun SettingsTabScreen(
                             ConnectionPopupSettingBlock(
                                 settings = settings,
                                 onToggleAutoPopup = onToggleAutoPopup,
+                                onToggleNearbyPairingPopup = onToggleNearbyPairingPopup,
                                 onToggleHideLockscreen = onToggleHideLockscreen,
                                 onToggleHideLandscape = onToggleHideLandscape,
                             )
@@ -6098,6 +6110,15 @@ private fun SettingsTabScreen(
                                 fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                if (com.reiux.moonpair.bluetooth.NearbyPairingManager.isSupportedOnDevice()) {
+                                    SuperSwitch(
+                                        checked = settings.nearbyPairingPopupEnabled,
+                                        onCheckedChange = onToggleNearbyPairingPopup,
+                                        title = stringResource(R.string.settings_popup_nearby_title),
+                                        summary = stringResource(R.string.settings_popup_nearby_sub),
+                                        insideMargin = PaddingValues(start = 28.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+                                    )
+                                }
                                 SuperSwitch(
                                     checked = settings.hideOnLockScreen,
                                     onCheckedChange = onToggleHideLockscreen,
@@ -6149,6 +6170,7 @@ private fun SettingsTabScreen(
                         ConnectionPopupSettingBlock(
                             settings = settings,
                             onToggleAutoPopup = onToggleAutoPopup,
+                            onToggleNearbyPairingPopup = onToggleNearbyPairingPopup,
                             onToggleHideLockscreen = onToggleHideLockscreen,
                             onToggleHideLandscape = onToggleHideLandscape,
                         )
@@ -6724,6 +6746,7 @@ private fun LanguageSettingCard(
 private fun ConnectionPopupSettingBlock(
     settings: AppSettings,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleNearbyPairingPopup: (Boolean) -> Unit,
     onToggleHideLockscreen: (Boolean) -> Unit,
     onToggleHideLandscape: (Boolean) -> Unit,
 ) {
@@ -6772,6 +6795,35 @@ private fun ConnectionPopupSettingBlock(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (style == AppThemeStyle.EXPRESSIVE) {
+                    if (com.reiux.moonpair.bluetooth.NearbyPairingManager.isSupportedOnDevice()) {
+                        FilterChip(
+                            selected = settings.nearbyPairingPopupEnabled,
+                            onClick = { onToggleNearbyPairingPopup(!settings.nearbyPairingPopupEnabled) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.settings_popup_nearby_chip),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            leadingIcon = if (settings.nearbyPairingPopupEnabled) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
+                            shape = if (settings.nearbyPairingPopupEnabled) CircleShape else MaterialTheme.shapes.small,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        )
+                    }
                     FilterChip(
                         selected = settings.hideOnLockScreen,
                         onClick = { onToggleHideLockscreen(!settings.hideOnLockScreen) },
@@ -6827,6 +6879,13 @@ private fun ConnectionPopupSettingBlock(
                         ),
                     )
                 } else {
+                    if (com.reiux.moonpair.bluetooth.NearbyPairingManager.isSupportedOnDevice()) {
+                        ThemedToggleChip(
+                            label = stringResource(R.string.settings_popup_nearby_chip),
+                            selected = settings.nearbyPairingPopupEnabled,
+                            onClick = { onToggleNearbyPairingPopup(!settings.nearbyPairingPopupEnabled) },
+                        )
+                    }
                     ThemedToggleChip(
                         label = stringResource(R.string.settings_popup_hide_lock),
                         selected = settings.hideOnLockScreen,

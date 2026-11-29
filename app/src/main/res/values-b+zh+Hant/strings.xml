@@ -143,6 +143,13 @@
     <string name="usb_grant_access">授予 USB 權限</string>
     <string name="popup_usb_access_needed">USB-C · 需要授權</string>
     <string name="popup_grant_access_short">授予權限</string>
+    <string name="nearby_status_ready_to_pair">附近裝置 · 等待配對</string>
+    <string name="nearby_status_ready_to_connect">附近裝置 · 可連線</string>
+    <string name="nearby_status_pairing">配對中…</string>
+    <string name="nearby_status_canceled">已取消配對</string>
+    <string name="nearby_status_failed">連線失敗</string>
+    <string name="nearby_action_connect">連線</string>
+    <string name="nearby_action_try_again">重試</string>
     <string name="notif_channel_firmware">韌體更新通知</string>
     <string name="notif_fw_subtext">韌體更新</string>
     <string name="notif_fw_update_title">發現新版本韌體</string>
@@ -364,6 +371,9 @@
 
     <string name="settings_popup_title">連線彈窗</string>
     <string name="settings_popup_sub">連線時自動彈出卡片，斷線時自動關閉</string>
+    <string name="settings_popup_nearby_title">附近發現彈窗</string>
+    <string name="settings_popup_nearby_sub">偵測到附近未配對的水月雨耳機時彈出連線卡片</string>
+    <string name="settings_popup_nearby_chip">附近發現</string>
     <string name="settings_popup_hide_lock">鎖定螢幕時隱藏</string>
     <string name="settings_popup_hide_land">橫向螢幕時隱藏</string>
     <string name="settings_bg_monitor">背景監聽服務</string>

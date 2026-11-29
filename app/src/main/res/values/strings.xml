@@ -143,6 +143,13 @@
     <string name="usb_grant_access">Grant USB Access</string>
     <string name="popup_usb_access_needed">USB-C · Access needed</string>
     <string name="popup_grant_access_short">Grant Access</string>
+    <string name="nearby_status_ready_to_pair">Nearby · Ready to pair</string>
+    <string name="nearby_status_ready_to_connect">Nearby · Ready to connect</string>
+    <string name="nearby_status_pairing">Pairing…</string>
+    <string name="nearby_status_canceled">Pairing canceled</string>
+    <string name="nearby_status_failed">Couldn\'t connect</string>
+    <string name="nearby_action_connect">Connect</string>
+    <string name="nearby_action_try_again">Try Again</string>
     <string name="notif_channel_firmware">Firmware Updates</string>
     <string name="notif_fw_subtext">Firmware Update</string>
     <string name="notif_fw_update_title">Firmware update available</string>
@@ -364,6 +371,9 @@
 
     <string name="settings_popup_title">Connection Popup</string>
     <string name="settings_popup_sub">Slide up on connect and close on disconnect</string>
+    <string name="settings_popup_nearby_title">Nearby pairing popup</string>
+    <string name="settings_popup_nearby_sub">Show a connect card when unpaired Moondrop earbuds are nearby</string>
+    <string name="settings_popup_nearby_chip">Nearby pairing</string>
     <string name="settings_popup_hide_lock">Hide on lock screen</string>
     <string name="settings_popup_hide_land">Hide in landscape</string>
     <string name="settings_bg_monitor">Background Monitor</string>

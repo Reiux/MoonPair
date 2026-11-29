@@ -2373,12 +2373,13 @@ fun ConnectionStatusPill(
     isConnected: Boolean,
     subtitle: String? = null,
     disconnectedLabel: String? = null,
+    connectingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
     val statusText = when {
-        isConnecting -> stringResource(R.string.status_connecting)
+        isConnecting -> connectingLabel ?: stringResource(R.string.status_connecting)
         isConnected -> subtitle ?: stringResource(R.string.status_connected)
         else -> disconnectedLabel ?: stringResource(R.string.status_disconnected)
     }
