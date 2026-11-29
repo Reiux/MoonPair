@@ -311,6 +311,9 @@
     <string name="settings_finish_setup_desc">授予缺少的權限，讓 MoonPair 能夠連線耳機並顯示連線彈窗。</string>
     <string name="settings_allow_bluetooth">允許藍牙</string>
     <string name="settings_allow_overlay">允許懸浮視窗</string>
+    <string name="settings_bg_restricted_title">背景執行受限</string>
+    <string name="settings_bg_restricted_desc">系統正在限制 MoonPair 於背景執行。請將應用程式電池用量設為「無限制」，以保持背景監聽與附近發現彈窗正常運作。</string>
+    <string name="settings_allow_background">允許背景執行</string>
     <string name="settings_section_appearance">外觀</string>
     <string name="settings_theme_appearance_title">主題與外觀</string>
     <string name="settings_theme_appearance_sub">切換主題、深淺色、AMOLED 純黑與色彩規範</string>

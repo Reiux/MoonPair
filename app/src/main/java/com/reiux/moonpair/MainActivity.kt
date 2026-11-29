@@ -675,8 +675,15 @@ private fun MoonPairApp(
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun checkBackgroundRestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        return am?.isBackgroundRestricted == true
+    }
+
     var hasBluetoothPermissions by remember { mutableStateOf(checkBluetoothPermissions()) }
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var isBackgroundRestricted by remember { mutableStateOf(checkBackgroundRestricted()) }
 
     // Auto-sync battery & earbud status every time the app resumes or returns from background!
     DisposableEffect(lifecycleOwner) {
@@ -685,6 +692,7 @@ private fun MoonPairApp(
                 val granted = checkBluetoothPermissions()
                 hasBluetoothPermissions = granted
                 hasOverlayPermission = Settings.canDrawOverlays(context)
+                isBackgroundRestricted = checkBackgroundRestricted()
                 if (granted) {
                     if (AppPreferences.settings.value.backgroundMonitorEnabled &&
                         !MoondropStateStore.state.value.isMonitoring
@@ -2212,6 +2220,7 @@ private fun MoonPairApp(
                             settings = settings,
                             hasRuntimePermissions = hasBluetoothPermissions,
                             hasOverlayPermission = hasOverlayPermission,
+                            isBackgroundRestricted = isBackgroundRestricted,
                             onOpenThemeSettings = onOpenThemeSettings,
                             onToggleMonitor = { enabled ->
                                 AppPreferences.setBackgroundMonitorEnabled(context, enabled)
@@ -2257,6 +2266,15 @@ private fun MoonPairApp(
                                         )
                                     } catch (_: ActivityNotFoundException) {
                                     }
+                                }
+                            },
+                            onOpenBackgroundSettings = {
+                                val packageUri = Uri.parse("package:${context.packageName}")
+                                try {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+                                    )
+                                } catch (_: ActivityNotFoundException) {
                                 }
                             },
                             onReplayOnboarding = {
@@ -5816,6 +5834,7 @@ private fun SettingsTabScreen(
     settings: AppSettings,
     hasRuntimePermissions: Boolean,
     hasOverlayPermission: Boolean,
+    isBackgroundRestricted: Boolean,
     onOpenThemeSettings: () -> Unit,
     onToggleMonitor: (Boolean) -> Unit,
     onToggleAutoPopup: (Boolean) -> Unit,
@@ -5826,6 +5845,7 @@ private fun SettingsTabScreen(
     onOpenPerAppProfiles: () -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestOverlay: () -> Unit,
+    onOpenBackgroundSettings: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onOpenAdvanced: () -> Unit,
     bottomContentPadding: Dp = 12.dp,
@@ -5855,8 +5875,14 @@ private fun SettingsTabScreen(
     }
 
     val setupBannerItems: LazyListScope.() -> Unit = {
-        // Conditional Setup Banner — vanishes automatically once all permissions are granted
-        if (!hasRuntimePermissions || !hasOverlayPermission) {
+        // Conditional Setup Banner — vanishes automatically once all permissions & background access are granted
+        val showBgRestrictedWarning = isBackgroundRestricted && settings.backgroundMonitorEnabled
+        val missingCount = (if (!hasRuntimePermissions) 1 else 0) +
+            (if (!hasOverlayPermission) 1 else 0) +
+            (if (showBgRestrictedWarning) 1 else 0)
+        if (missingCount > 0) {
+            val onlyBgRestricted = showBgRestrictedWarning && hasRuntimePermissions && hasOverlayPermission
+            val btnHeight = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp
             item {
                 ThemedCard(
                     containerColor = if (style == AppThemeStyle.EXPRESSIVE) {
@@ -5870,7 +5896,9 @@ private fun SettingsTabScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = stringResource(R.string.settings_finish_setup),
+                            text = stringResource(
+                                if (onlyBgRestricted) R.string.settings_bg_restricted_title else R.string.settings_finish_setup,
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             color = if (style == AppThemeStyle.EXPRESSIVE) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -5879,7 +5907,9 @@ private fun SettingsTabScreen(
                             },
                         )
                         Text(
-                            text = stringResource(R.string.settings_finish_setup_desc),
+                            text = stringResource(
+                                if (onlyBgRestricted) R.string.settings_bg_restricted_desc else R.string.settings_finish_setup_desc,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (style == AppThemeStyle.EXPRESSIVE) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -5887,23 +5917,35 @@ private fun SettingsTabScreen(
                                 tokens.fgSecondary
                             },
                         )
-                        if (posture.isCompactWidth && !hasRuntimePermissions && !hasOverlayPermission) {
+                        if (posture.isCompactWidth && missingCount >= 2) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                ThemedPrimaryButton(
-                                    text = stringResource(R.string.settings_allow_bluetooth),
-                                    onClick = onRequestPermissions,
-                                    height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                ThemedSecondaryButton(
-                                    text = stringResource(R.string.settings_allow_overlay),
-                                    onClick = onRequestOverlay,
-                                    height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                if (!hasRuntimePermissions) {
+                                    ThemedPrimaryButton(
+                                        text = stringResource(R.string.settings_allow_bluetooth),
+                                        onClick = onRequestPermissions,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (!hasOverlayPermission) {
+                                    ThemedSecondaryButton(
+                                        text = stringResource(R.string.settings_allow_overlay),
+                                        onClick = onRequestOverlay,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (showBgRestrictedWarning) {
+                                    ThemedSecondaryButton(
+                                        text = stringResource(R.string.settings_allow_background),
+                                        onClick = onOpenBackgroundSettings,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         } else {
                             Row(
@@ -5914,7 +5956,7 @@ private fun SettingsTabScreen(
                                     ThemedPrimaryButton(
                                         text = stringResource(R.string.settings_allow_bluetooth),
                                         onClick = onRequestPermissions,
-                                        height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
+                                        height = btnHeight,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -5922,9 +5964,26 @@ private fun SettingsTabScreen(
                                     ThemedSecondaryButton(
                                         text = stringResource(R.string.settings_allow_overlay),
                                         onClick = onRequestOverlay,
-                                        height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
+                                        height = btnHeight,
                                         modifier = Modifier.weight(1f),
                                     )
+                                }
+                                if (showBgRestrictedWarning) {
+                                    if (onlyBgRestricted) {
+                                        ThemedPrimaryButton(
+                                            text = stringResource(R.string.settings_allow_background),
+                                            onClick = onOpenBackgroundSettings,
+                                            height = btnHeight,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        ThemedSecondaryButton(
+                                            text = stringResource(R.string.settings_allow_background),
+                                            onClick = onOpenBackgroundSettings,
+                                            height = btnHeight,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                             }
                         }
