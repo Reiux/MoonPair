@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -1359,7 +1360,7 @@ fun AdvancedSettingsScreen(
                                     isUsbDevice = cur.isUsbDevice,
                                 )
                             },
-                            shape = botShape,
+                            shape = midShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1384,6 +1385,40 @@ fun AdvancedSettingsScreen(
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.triggerDebugPreview(context)
+                            },
+                            shape = botShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Preview Nearby Pairing Popup",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Simulate Detected -> Pairing -> Connecting -> Connected across all 4 themes",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
@@ -1484,6 +1519,37 @@ fun AdvancedSettingsScreen(
                             }
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = tokens.accent,
+                            )
+                        }
+                        if (!isHyperOs) {
+                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    com.reiux.moonpair.bluetooth.NearbyPairingManager.triggerDebugPreview(context)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Preview Nearby Pairing Popup",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = tokens.fgPrimary,
+                                )
+                                Text(
+                                    text = "Simulate Detected -> Pairing -> Connecting -> Connected across all 4 themes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.fgSecondary,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
                                 contentDescription = null,
                                 tint = tokens.accent,
                             )

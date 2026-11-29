@@ -1501,6 +1501,22 @@ object DeviceProfiles {
         }
     }
 
+    /**
+     * Strict Bluetooth-only Moondrop match for passive BLE nearby discovery.
+     * Matches catalog Bluetooth models (including clear-text BLE names like "Space Travel 2")
+     * or explicit MOONDROP/水月雨 brand names while excluding USB-only DAC products.
+     */
+    fun isMoondropBtDevice(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
+        if (matchProfileList(BT_PROFILES, name) != null) return true
+        val normalized = name.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (normalized.contains("moondrop") || normalized.contains("水月雨")) {
+            val anyMatch = matchProfileList(PROFILES, name)
+            return anyMatch == null || !anyMatch.isUsbDevice
+        }
+        return false
+    }
+
     /** Resolves Bluetooth devices strictly against [BT_PROFILES] so short USB DAC names never collide. */
     fun resolveBt(deviceName: String?): DeviceProfile =
         matchProfileList(BT_PROFILES, deviceName) ?: DEFAULT

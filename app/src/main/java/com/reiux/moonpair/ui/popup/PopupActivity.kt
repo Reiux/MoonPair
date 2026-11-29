@@ -1,16 +1,20 @@
 package com.reiux.moonpair.ui.popup
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -89,6 +93,9 @@ import com.reiux.moonpair.bluetooth.AncMode
 import com.reiux.moonpair.bluetooth.MoondropDeviceState
 import com.reiux.moonpair.bluetooth.MoondropProtocolClient
 import com.reiux.moonpair.bluetooth.MoondropStateStore
+import com.reiux.moonpair.bluetooth.NearbyPairingManager
+import com.reiux.moonpair.bluetooth.NearbyPairingPhase
+import com.reiux.moonpair.bluetooth.NearbyPairingUiState
 import com.reiux.moonpair.bluetooth.UsbGainStyle
 import com.reiux.moonpair.network.DeviceArtworkCache
 import com.reiux.moonpair.prefs.AppPreferences
@@ -118,6 +125,7 @@ class PopupActivity : ComponentActivity() {
     private var isPreviewState by mutableStateOf(false)
     private var intentSeq by mutableIntStateOf(0)
     private var awaitingUsbPermission: Boolean = false
+    private var userDismissedNearby: Boolean = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(com.reiux.moonpair.prefs.LocaleHelper.wrapContext(newBase))
@@ -139,12 +147,33 @@ class PopupActivity : ComponentActivity() {
         setContent {
             MoonPairTheme {
                 val state by MoondropStateStore.state.collectAsState()
+                val nearbyState by NearbyPairingManager.state.collectAsState()
                 ExpressiveFastPairPopup(
                     state = state,
+                    nearbyState = nearbyState,
                     isPreview = isPreviewState,
                     intentSeq = intentSeq,
                     onSelectAnc = { mode ->
                         MoondropProtocolClient.setAncMode(mode)
+                    },
+                    onConnectNearby = {
+                        NearbyPairingManager.startConnectOrPair(this)
+                    },
+                    onOpenBluetoothSettings = {
+                        NearbyPairingManager.dismissCurrent(this, applyCooldown = false)
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                        }
+                        finish()
+                    },
+                    onDismissNearby = {
+                        userDismissedNearby = true
+                        NearbyPairingManager.dismissCurrent(this, applyCooldown = true)
                     },
                     onGrantUsbAccess = {
                         val attached = com.reiux.moonpair.usb.UsbEchoAClient.findAttachedSupportedDevices(this)
@@ -181,6 +210,7 @@ class PopupActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         isPreviewState = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+        userDismissedNearby = false
         intentSeq++
     }
 
@@ -191,7 +221,11 @@ class PopupActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !awaitingUsbPermission) {
+        val keepAliveForSystemDialog = awaitingUsbPermission || NearbyPairingManager.isAwaitingSystemPairingDialog()
+        if (!isChangingConfigurations && !keepAliveForSystemDialog) {
+            if (!userDismissedNearby && NearbyPairingManager.state.value != null) {
+                NearbyPairingManager.dismissCurrent(this, applyCooldown = true)
+            }
             finish()
         }
     }
@@ -203,6 +237,7 @@ class PopupActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_IS_PREVIEW = "extra_is_preview"
+        const val EXTRA_NEARBY_MODE = "extra_nearby_mode"
     }
 }
 
@@ -210,9 +245,13 @@ class PopupActivity : ComponentActivity() {
 @Composable
 private fun ExpressiveFastPairPopup(
     state: MoondropDeviceState,
+    nearbyState: NearbyPairingUiState?,
     isPreview: Boolean,
     intentSeq: Int,
     onSelectAnc: (AncMode) -> Unit,
+    onConnectNearby: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onDismissNearby: () -> Unit,
     onGrantUsbAccess: () -> Unit,
     onOpenApp: () -> Unit,
     onFinish: () -> Unit,
@@ -228,6 +267,9 @@ private fun ExpressiveFastPairPopup(
 
     fun dismissSmoothly() {
         dismissJob?.cancel()
+        if (nearbyState != null) {
+            onDismissNearby()
+        }
         dismissJob = scope.launch {
             visible = false
             delay(220)
@@ -258,6 +300,7 @@ private fun ExpressiveFastPairPopup(
     }
     val effectiveConnected = state.isConnected || usbPhysicallyAttached
     val usbNeedsPermission = state.isUsbDevice && !state.isConnected && !state.isConnecting && usbPhysicallyAttached
+    val isNearbyMode = nearbyState != null
 
     var hasObservedActiveConnection by rememberSaveable { mutableStateOf(false) }
 
@@ -268,15 +311,25 @@ private fun ExpressiveFastPairPopup(
         hasObservedActiveConnection = false
     }
 
-    LaunchedEffect(effectiveConnected, state.isConnecting, intentSeq) {
-        if (effectiveConnected || state.isConnecting) {
+    // Complete seamless nearby -> connected handoff once live device state connects
+    LaunchedEffect(state.isConnected, state.macAddress, nearbyState?.macAddress, nearbyState?.phase) {
+        val nearby = nearbyState ?: return@LaunchedEffect
+        if (!nearby.isSimulated && state.isConnected && !state.isUsbDevice &&
+            state.macAddress.equals(nearby.macAddress, ignoreCase = true)
+        ) {
+            NearbyPairingManager.onMoondropDeviceConnected(context, state.macAddress)
+        }
+    }
+
+    LaunchedEffect(effectiveConnected, state.isConnecting, isNearbyMode, intentSeq) {
+        if (!isNearbyMode && (effectiveConnected || state.isConnecting)) {
             hasObservedActiveConnection = true
         }
     }
 
     // Auto-dismiss once an observed connection disconnects (or USB DAC unplugs), or after a 3.5s grace period if never connected
-    LaunchedEffect(effectiveConnected, state.isConnecting, isPreview, hasObservedActiveConnection, intentSeq) {
-        if (isPreview) return@LaunchedEffect
+    LaunchedEffect(effectiveConnected, state.isConnecting, isPreview, isNearbyMode, hasObservedActiveConnection, intentSeq) {
+        if (isPreview || isNearbyMode) return@LaunchedEffect
         if (!effectiveConnected && !state.isConnecting) {
             if (!hasObservedActiveConnection) {
                 delay(3500)
@@ -405,9 +458,12 @@ private fun ExpressiveFastPairPopup(
                 if (style == AppThemeStyle.HYPEROS) {
                     HyperOsFastPairPopupContent(
                         state = state,
+                        nearbyState = nearbyState,
                         usbNeedsPermission = usbNeedsPermission,
                         isWideLayout = isWideLayout,
                         onSelectAnc = onSelectAnc,
+                        onConnectNearby = onConnectNearby,
+                        onOpenBluetoothSettings = onOpenBluetoothSettings,
                         onGrantUsbAccess = onGrantUsbAccess,
                         onOpenApp = onOpenApp,
                         onDismiss = { dismissSmoothly() },
@@ -433,90 +489,140 @@ private fun ExpressiveFastPairPopup(
                         AppThemeStyle.EXPRESSIVE, AppThemeStyle.HYPEROS -> Unit
                     }
 
-                    val statsAndControls: @Composable () -> Unit = {
-                        when (style) {
-                            AppThemeStyle.EXPRESSIVE -> {
-                                ExpressivePopupStats(state = state, isWideLayout = useTwoPane)
-                            }
-                            AppThemeStyle.HYPEROS -> Unit
-                            AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> {
-                                ThemedPopupStatsCapsule(state = state, isMonolith = style == AppThemeStyle.MONOLITH)
-                            }
-                        }
-
-                        if (!state.isUsbDevice && state.supportedAncModes.isNotEmpty()) {
-                            val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
-                            val effectivePopupAnc = remember(
-                                state.supportedAncModes,
-                                state.supportsWind,
-                                popupSettings.forceShowWindToggle,
-                            ) {
-                                if ((state.supportsWind || popupSettings.forceShowWindToggle) &&
-                                    AncMode.WIND !in state.supportedAncModes
-                                ) {
-                                    state.supportedAncModes + AncMode.WIND
-                                } else {
-                                    state.supportedAncModes
-                                }
-                            }
-                            AncModeSelector(
-                                modes = effectivePopupAnc,
-                                selected = state.ancMode,
-                                onSelect = onSelectAnc,
-                            )
-                        }
-
-                        if (usbNeedsPermission) {
-                            if (style == AppThemeStyle.EXPRESSIVE) {
-                                Button(
-                                    onClick = onGrantUsbAccess,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(R.string.usb_grant_access))
-                                }
+                    val activeDisplayName = nearbyState?.displayModel ?: state.deviceName
+                    val nearbyIsBusy = nearbyState?.phase == NearbyPairingPhase.PAIRING ||
+                        nearbyState?.phase == NearbyPairingPhase.CONNECTING
+                    val nearbyStatusConnectingLabel = when (nearbyState?.phase) {
+                        NearbyPairingPhase.PAIRING -> stringResource(R.string.nearby_status_pairing)
+                        NearbyPairingPhase.CONNECTING -> stringResource(R.string.status_connecting)
+                        else -> null
+                    }
+                    val nearbyStatusIdleLabel = when (nearbyState?.phase) {
+                        NearbyPairingPhase.DETECTED -> stringResource(
+                            if (nearbyState.isAlreadyBonded) {
+                                R.string.nearby_status_ready_to_connect
                             } else {
-                                ThemedPrimaryButton(
-                                    text = stringResource(R.string.usb_grant_access),
-                                    onClick = onGrantUsbAccess,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    height = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp,
-                                )
-                            }
-                        } else {
-                            Row(
+                                R.string.nearby_status_ready_to_pair
+                            },
+                        )
+                        NearbyPairingPhase.FAILED -> stringResource(
+                            if (nearbyState.failureIsCanceled) {
+                                R.string.nearby_status_canceled
+                            } else {
+                                R.string.nearby_status_failed
+                            },
+                        )
+                        else -> null
+                    }
+
+                    val morphEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val statsAndControls: @Composable () -> Unit = {
+                        AnimatedContent(
+                            targetState = nearbyState != null,
+                            transitionSpec = {
+                                fadeIn(animationSpec = morphEffectsSpec) togetherWith
+                                    fadeOut(animationSpec = morphEffectsSpec)
+                            },
+                            label = "popupControlsMorph",
+                        ) { showingNearby ->
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(if (style == AppThemeStyle.HYPEROS) 12.dp else 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                if (style == AppThemeStyle.EXPRESSIVE) {
-                                    FilledTonalButton(
-                                        onClick = onOpenApp,
-                                        shapes = ButtonDefaults.shapes(),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(stringResource(R.string.tab_settings))
-                                    }
-                                    Button(
-                                        onClick = { dismissSmoothly() },
-                                        shapes = ButtonDefaults.shapes(),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(stringResource(R.string.action_done))
-                                    }
+                                if (showingNearby && nearbyState != null) {
+                                    NearbyPopupActionButtons(
+                                        nearbyState = nearbyState,
+                                        style = style,
+                                        onConnectNearby = onConnectNearby,
+                                        onOpenBluetoothSettings = onOpenBluetoothSettings,
+                                    )
                                 } else {
-                                    val btnHeight = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp
-                                    ThemedSecondaryButton(
-                                        text = stringResource(R.string.tab_settings),
-                                        onClick = onOpenApp,
-                                        modifier = Modifier.weight(1f),
-                                        height = btnHeight,
-                                    )
-                                    ThemedPrimaryButton(
-                                        text = stringResource(R.string.action_done),
-                                        onClick = { dismissSmoothly() },
-                                        modifier = Modifier.weight(1f),
-                                        height = btnHeight,
-                                    )
+                                    when (style) {
+                                        AppThemeStyle.EXPRESSIVE -> {
+                                            ExpressivePopupStats(state = state, isWideLayout = useTwoPane)
+                                        }
+                                        AppThemeStyle.HYPEROS -> Unit
+                                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> {
+                                            ThemedPopupStatsCapsule(state = state, isMonolith = style == AppThemeStyle.MONOLITH)
+                                        }
+                                    }
+
+                                    if (!state.isUsbDevice && state.supportedAncModes.isNotEmpty()) {
+                                        val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
+                                        val effectivePopupAnc = remember(
+                                            state.supportedAncModes,
+                                            state.supportsWind,
+                                            popupSettings.forceShowWindToggle,
+                                        ) {
+                                            if ((state.supportsWind || popupSettings.forceShowWindToggle) &&
+                                                AncMode.WIND !in state.supportedAncModes
+                                            ) {
+                                                state.supportedAncModes + AncMode.WIND
+                                            } else {
+                                                state.supportedAncModes
+                                            }
+                                        }
+                                        AncModeSelector(
+                                            modes = effectivePopupAnc,
+                                            selected = state.ancMode,
+                                            onSelect = onSelectAnc,
+                                        )
+                                    }
+
+                                    if (usbNeedsPermission) {
+                                        if (style == AppThemeStyle.EXPRESSIVE) {
+                                            Button(
+                                                onClick = onGrantUsbAccess,
+                                                shapes = ButtonDefaults.shapes(),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(stringResource(R.string.usb_grant_access))
+                                            }
+                                        } else {
+                                            ThemedPrimaryButton(
+                                                text = stringResource(R.string.usb_grant_access),
+                                                onClick = onGrantUsbAccess,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                height = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp,
+                                            )
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(if (style == AppThemeStyle.HYPEROS) 12.dp else 10.dp),
+                                        ) {
+                                            if (style == AppThemeStyle.EXPRESSIVE) {
+                                                FilledTonalButton(
+                                                    onClick = onOpenApp,
+                                                    shapes = ButtonDefaults.shapes(),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Text(stringResource(R.string.tab_settings))
+                                                }
+                                                Button(
+                                                    onClick = { dismissSmoothly() },
+                                                    shapes = ButtonDefaults.shapes(),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Text(stringResource(R.string.action_done))
+                                                }
+                                            } else {
+                                                val btnHeight = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp
+                                                ThemedSecondaryButton(
+                                                    text = stringResource(R.string.tab_settings),
+                                                    onClick = onOpenApp,
+                                                    modifier = Modifier.weight(1f),
+                                                    height = btnHeight,
+                                                )
+                                                ThemedPrimaryButton(
+                                                    text = stringResource(R.string.action_done),
+                                                    onClick = { dismissSmoothly() },
+                                                    modifier = Modifier.weight(1f),
+                                                    height = btnHeight,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -561,7 +667,7 @@ private fun ExpressiveFastPairPopup(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = if (style == AppThemeStyle.MONOLITH) state.deviceName.uppercase() else state.deviceName,
+                                    text = if (style == AppThemeStyle.MONOLITH) activeDisplayName.uppercase() else activeDisplayName,
                                     style = titleTextStyle,
                                     color = titleColor,
                                     textAlign = TextAlign.Center,
@@ -569,15 +675,33 @@ private fun ExpressiveFastPairPopup(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 ConnectionStatusPill(
-                                    isConnecting = state.isConnecting,
-                                    isConnected = state.isConnected,
-                                    disconnectedLabel = if (usbNeedsPermission) stringResource(R.string.popup_usb_access_needed) else null,
+                                    isConnecting = if (nearbyState != null) nearbyIsBusy else state.isConnecting,
+                                    isConnected = if (nearbyState != null) false else state.isConnected,
+                                    disconnectedLabel = if (nearbyState != null) {
+                                        nearbyStatusIdleLabel
+                                    } else if (usbNeedsPermission) {
+                                        stringResource(R.string.popup_usb_access_needed)
+                                    } else {
+                                        null
+                                    },
+                                    connectingLabel = nearbyStatusConnectingLabel,
                                 )
-                                PopupProductHero(
-                                    state = state,
-                                    imageHeight = if (posture.isCompactHeight) 92.dp else 128.dp,
-                                    maxWidthFraction = 0.88f,
-                                )
+                                if (nearbyState != null) {
+                                    EarbudProductHero(
+                                        deviceName = nearbyState.displayModel,
+                                        isConnecting = nearbyIsBusy,
+                                        isConnected = false,
+                                        fallbackRes = nearbyState.imageRes,
+                                        imageHeight = if (posture.isCompactHeight) 92.dp else 128.dp,
+                                        maxWidthFraction = 0.88f,
+                                    )
+                                } else {
+                                    PopupProductHero(
+                                        state = state,
+                                        imageHeight = if (posture.isCompactHeight) 92.dp else 128.dp,
+                                        maxWidthFraction = 0.88f,
+                                    )
+                                }
                             }
                             Column(
                                 modifier = Modifier.weight(endWeight),
@@ -641,7 +765,7 @@ private fun ExpressiveFastPairPopup(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = if (style == AppThemeStyle.MONOLITH) state.deviceName.uppercase() else state.deviceName,
+                                        text = if (style == AppThemeStyle.MONOLITH) activeDisplayName.uppercase() else activeDisplayName,
                                         style = titleTextStyle,
                                         color = titleColor,
                                         textAlign = TextAlign.Center,
@@ -649,25 +773,43 @@ private fun ExpressiveFastPairPopup(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     ConnectionStatusPill(
-                                        isConnecting = state.isConnecting,
-                                        isConnected = state.isConnected,
-                                        disconnectedLabel = if (usbNeedsPermission) stringResource(R.string.popup_usb_access_needed) else null,
+                                        isConnecting = if (nearbyState != null) nearbyIsBusy else state.isConnecting,
+                                        isConnected = if (nearbyState != null) false else state.isConnected,
+                                        disconnectedLabel = if (nearbyState != null) {
+                                            nearbyStatusIdleLabel
+                                        } else if (usbNeedsPermission) {
+                                            stringResource(R.string.popup_usb_access_needed)
+                                        } else {
+                                            null
+                                        },
+                                        connectingLabel = nearbyStatusConnectingLabel,
                                     )
                                 }
                             }
 
-                            PopupProductHero(
-                                state = state,
-                                imageHeight = if (posture.isCompactHeight) {
-                                    84.dp
-                                } else {
-                                    when (style) {
-                                        AppThemeStyle.EXPRESSIVE -> 116.dp
-                                        AppThemeStyle.HYPEROS -> 124.dp
-                                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> 120.dp
-                                    }
-                                },
-                            )
+                            val heroHeight = if (posture.isCompactHeight) {
+                                84.dp
+                            } else {
+                                when (style) {
+                                    AppThemeStyle.EXPRESSIVE -> 116.dp
+                                    AppThemeStyle.HYPEROS -> 124.dp
+                                    AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> 120.dp
+                                }
+                            }
+                            if (nearbyState != null) {
+                                EarbudProductHero(
+                                    deviceName = nearbyState.displayModel,
+                                    isConnecting = nearbyIsBusy,
+                                    isConnected = false,
+                                    fallbackRes = nearbyState.imageRes,
+                                    imageHeight = heroHeight,
+                                )
+                            } else {
+                                PopupProductHero(
+                                    state = state,
+                                    imageHeight = heroHeight,
+                                )
+                            }
 
                             statsAndControls()
                         }
@@ -773,12 +915,93 @@ private fun PopupProductHero(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NearbyPopupActionButtons(
+    nearbyState: NearbyPairingUiState,
+    style: AppThemeStyle,
+    onConnectNearby: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+) {
+    val isBusy = nearbyState.phase == NearbyPairingPhase.PAIRING ||
+        nearbyState.phase == NearbyPairingPhase.CONNECTING
+    val primaryLabel = when (nearbyState.phase) {
+        NearbyPairingPhase.DETECTED -> stringResource(R.string.nearby_action_connect)
+        NearbyPairingPhase.PAIRING -> stringResource(R.string.nearby_status_pairing)
+        NearbyPairingPhase.CONNECTING -> stringResource(R.string.status_connecting)
+        NearbyPairingPhase.FAILED -> stringResource(R.string.nearby_action_try_again)
+    }
+    val btnHeight = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp
+
+    if (nearbyState.phase == NearbyPairingPhase.FAILED) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (style == AppThemeStyle.HYPEROS) 12.dp else 10.dp),
+        ) {
+            if (style == AppThemeStyle.EXPRESSIVE) {
+                FilledTonalButton(
+                    onClick = onOpenBluetoothSettings,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.action_bluetooth))
+                }
+                Button(
+                    onClick = onConnectNearby,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(primaryLabel)
+                }
+            } else {
+                ThemedSecondaryButton(
+                    text = stringResource(R.string.action_bluetooth),
+                    onClick = onOpenBluetoothSettings,
+                    modifier = Modifier.weight(1f),
+                    height = btnHeight,
+                )
+                ThemedPrimaryButton(
+                    text = primaryLabel,
+                    onClick = onConnectNearby,
+                    modifier = Modifier.weight(1f),
+                    height = btnHeight,
+                )
+            }
+        }
+    } else {
+        if (style == AppThemeStyle.EXPRESSIVE) {
+            Button(
+                onClick = onConnectNearby,
+                enabled = !isBusy,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(primaryLabel)
+            }
+        } else {
+            ThemedPrimaryButton(
+                text = primaryLabel,
+                onClick = onConnectNearby,
+                enabled = !isBusy,
+                height = btnHeight,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (style == AppThemeStyle.HYPEROS) 2.dp else 0.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HyperOsFastPairPopupContent(
     state: MoondropDeviceState,
+    nearbyState: NearbyPairingUiState?,
     usbNeedsPermission: Boolean,
     isWideLayout: Boolean,
     onSelectAnc: (AncMode) -> Unit,
+    onConnectNearby: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
     onGrantUsbAccess: () -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
@@ -787,7 +1010,7 @@ private fun HyperOsFastPairPopupContent(
     val tokens = MoondropDesign.tokens
     val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
     val caseBmp = rememberPopupCaseBitmap(state)
-    val hasSideBySideCase = caseBmp != null && !state.isUsbDevice && !state.isSpeaker && (state.supportsCaseBattery || state.caseBattery != null)
+    val hasSideBySideCase = nearbyState == null && caseBmp != null && !state.isUsbDevice && !state.isSpeaker && (state.supportsCaseBattery || state.caseBattery != null)
     val effectivePopupAnc = remember(
         state.supportedAncModes,
         state.supportsWind,
@@ -806,9 +1029,35 @@ private fun HyperOsFastPairPopupContent(
         }
     }
 
+    val activeTitle = nearbyState?.displayModel ?: state.deviceName
+    val nearbyIsBusy = nearbyState?.phase == NearbyPairingPhase.PAIRING ||
+        nearbyState?.phase == NearbyPairingPhase.CONNECTING
+    val nearbyStatusConnectingLabel = when (nearbyState?.phase) {
+        NearbyPairingPhase.PAIRING -> stringResource(R.string.nearby_status_pairing)
+        NearbyPairingPhase.CONNECTING -> stringResource(R.string.status_connecting)
+        else -> null
+    }
+    val nearbyStatusIdleLabel = when (nearbyState?.phase) {
+        NearbyPairingPhase.DETECTED -> stringResource(
+            if (nearbyState.isAlreadyBonded) {
+                R.string.nearby_status_ready_to_connect
+            } else {
+                R.string.nearby_status_ready_to_pair
+            },
+        )
+        NearbyPairingPhase.FAILED -> stringResource(
+            if (nearbyState.failureIsCanceled) {
+                R.string.nearby_status_canceled
+            } else {
+                R.string.nearby_status_failed
+            },
+        )
+        else -> null
+    }
+
     val titleText: @Composable (Modifier) -> Unit = { titleMod ->
         Text(
-            text = state.deviceName,
+            text = activeTitle,
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = 20.sp,
                 lineHeight = 26.sp,
@@ -823,7 +1072,7 @@ private fun HyperOsFastPairPopupContent(
     }
 
     val settingsButton: @Composable (Modifier) -> Unit = { btnMod ->
-        if (!usbNeedsPermission) {
+        if (!usbNeedsPermission && nearbyState == null) {
             MiuixIconButton(
                 onClick = onOpenApp,
                 modifier = btnMod.size(32.dp),
@@ -838,49 +1087,88 @@ private fun HyperOsFastPairPopupContent(
         }
     }
 
+    val hyperMorphEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val statsAndFooter: @Composable () -> Unit = {
-        if (state.isUsbDevice || state.isSpeaker) {
-            ThemedPopupStatsCapsule(state = state, isMonolith = false)
-        } else if (!hasSideBySideCase) {
-            HyperOsPopupBatterySection(state = state)
-        }
+        AnimatedContent(
+            targetState = nearbyState != null,
+            transitionSpec = {
+                fadeIn(animationSpec = hyperMorphEffectsSpec) togetherWith
+                    fadeOut(animationSpec = hyperMorphEffectsSpec)
+            },
+            label = "hyperOsPopupMorph",
+        ) { showingNearby ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (showingNearby && nearbyState != null) {
+                    ConnectionStatusPill(
+                        isConnecting = nearbyIsBusy,
+                        isConnected = false,
+                        disconnectedLabel = nearbyStatusIdleLabel,
+                        connectingLabel = nearbyStatusConnectingLabel,
+                    )
+                    NearbyPopupActionButtons(
+                        nearbyState = nearbyState,
+                        style = AppThemeStyle.HYPEROS,
+                        onConnectNearby = onConnectNearby,
+                        onOpenBluetoothSettings = onOpenBluetoothSettings,
+                    )
+                } else {
+                    if (state.isUsbDevice || state.isSpeaker) {
+                        ThemedPopupStatsCapsule(state = state, isMonolith = false)
+                    } else if (!hasSideBySideCase) {
+                        HyperOsPopupBatterySection(state = state)
+                    }
 
-        if (!state.isUsbDevice && effectivePopupAnc.isNotEmpty()) {
-            AncModeSelector(
-                modes = effectivePopupAnc,
-                selected = state.ancMode,
-                onSelect = onSelectAnc,
-            )
-        }
+                    if (!state.isUsbDevice && effectivePopupAnc.isNotEmpty()) {
+                        AncModeSelector(
+                            modes = effectivePopupAnc,
+                            selected = state.ancMode,
+                            onSelect = onSelectAnc,
+                        )
+                    }
 
-        if (usbNeedsPermission) {
-            ConnectionStatusPill(
-                isConnecting = false,
-                isConnected = false,
-                disconnectedLabel = stringResource(R.string.popup_usb_access_needed),
-            )
-            ThemedPrimaryButton(
-                text = stringResource(R.string.usb_grant_access),
-                onClick = onGrantUsbAccess,
-                height = 48.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-            )
-        } else {
-            ThemedPrimaryButton(
-                text = stringResource(R.string.action_done),
-                onClick = onDismiss,
-                height = 48.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-            )
+                    if (usbNeedsPermission) {
+                        ConnectionStatusPill(
+                            isConnecting = false,
+                            isConnected = false,
+                            disconnectedLabel = stringResource(R.string.popup_usb_access_needed),
+                        )
+                        ThemedPrimaryButton(
+                            text = stringResource(R.string.usb_grant_access),
+                            onClick = onGrantUsbAccess,
+                            height = 48.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                        )
+                    } else {
+                        ThemedPrimaryButton(
+                            text = stringResource(R.string.action_done),
+                            onClick = onDismiss,
+                            height = 48.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 
     val hyperOsHeroBlock: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { heroH ->
-        if (hasSideBySideCase && caseBmp != null) {
+        if (nearbyState != null) {
+            EarbudProductHero(
+                deviceName = nearbyState.displayModel,
+                isConnecting = nearbyIsBusy,
+                isConnected = false,
+                fallbackRes = nearbyState.imageRes,
+                imageHeight = heroH,
+            )
+        } else if (hasSideBySideCase && caseBmp != null) {
             val hasAnyBudBat = state.leftBattery != null || state.rightBattery != null
             val popLeftOnline = !state.isConnected || state.isSingleBattery || state.isUsbDevice || state.isSpeaker || !hasAnyBudBat || state.leftBattery != null
             val popRightOnline = !state.isConnected || state.isSingleBattery || state.isUsbDevice || state.isSpeaker || !hasAnyBudBat || state.rightBattery != null
