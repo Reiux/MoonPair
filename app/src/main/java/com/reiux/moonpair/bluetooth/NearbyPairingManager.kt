@@ -352,6 +352,8 @@ object NearbyPairingManager {
     private var classicLookupTimeoutRunnable: Runnable? = null
     private var simStepRunnable: Runnable? = null
     private var receiverRegistered: Boolean = false
+    private var btEventsReceiverRegistered: Boolean = false
+    private var classicDiscoveryReceiverRegistered: Boolean = false
 
     fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -366,8 +368,19 @@ object NearbyPairingManager {
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_SCREEN_OFF,
                 Intent.ACTION_USER_PRESENT,
-                BluetoothAdapter.ACTION_STATE_CHANGED,
                 -> {
+                    refreshScanningState(context)
+                }
+            }
+        }
+    }
+
+    private val btEventsReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context, intent: Intent) {
+            val action = intent.action ?: return
+            when (action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     refreshScanningState(context)
                 }
 
@@ -377,13 +390,24 @@ object NearbyPairingManager {
                     val next = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
                     handleBondStateChanged(context, device, prev, next)
                 }
-
-                BluetoothDevice.ACTION_FOUND -> {
-                    val targetName = classicLookupTargetName ?: return
-                    val device = extractBluetoothDevice(intent) ?: return
-                    handleClassicDeviceFound(context, device, targetName)
-                }
             }
+        }
+    }
+
+    private val classicDiscoveryReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context, intent: Intent) {
+            val action = intent.action ?: return
+            if (action != BluetoothDevice.ACTION_FOUND &&
+                action != BluetoothDevice.ACTION_NAME_CHANGED
+            ) {
+                return
+            }
+            val targetName = classicLookupTargetName ?: return
+            val device = extractBluetoothDevice(intent) ?: return
+            val extraName = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+            val extraClass = extractBluetoothClass(intent)
+            handleClassicDeviceFound(context, device, targetName, extraName, extraClass)
         }
     }
 
@@ -423,12 +447,18 @@ object NearbyPairingManager {
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_SCREEN_OFF)
                     addAction(Intent.ACTION_USER_PRESENT)
-                    addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-                    addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
-                    addAction(BluetoothDevice.ACTION_FOUND)
                 }
                 ContextCompat.registerReceiver(appCtx, systemReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
                 receiverRegistered = true
+            }
+            if (!btEventsReceiverRegistered) {
+                val btFilter = IntentFilter().apply {
+                    addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                    addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+                }
+                // com.android.bluetooth (uid=1002) sends explicit/targeted broadcasts that require RECEIVER_EXPORTED on API 34+
+                ContextCompat.registerReceiver(appCtx, btEventsReceiver, btFilter, ContextCompat.RECEIVER_EXPORTED)
+                btEventsReceiverRegistered = true
             }
         }
         refreshScanningState(appCtx)
@@ -447,6 +477,13 @@ object NearbyPairingManager {
                 } catch (_: IllegalArgumentException) {
                 }
                 receiverRegistered = false
+            }
+            if (btEventsReceiverRegistered) {
+                try {
+                    appCtx.unregisterReceiver(btEventsReceiver)
+                } catch (_: IllegalArgumentException) {
+                }
+                btEventsReceiverRegistered = false
             }
         }
     }
@@ -782,6 +819,21 @@ object NearbyPairingManager {
         synchronized(stateLock) {
             classicLookupTargetName = targetName
             classicLookupFallbackDevice = fallbackBleDevice
+            if (!classicDiscoveryReceiverRegistered) {
+                val foundFilter = IntentFilter().apply {
+                    addAction(BluetoothDevice.ACTION_FOUND)
+                    addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+                }
+                // Android 14+ delivers package-targeted ACTION_FOUND from com.android.bluetooth (uid=1002),
+                // which is rejected unless the receiver specifies RECEIVER_EXPORTED.
+                ContextCompat.registerReceiver(
+                    context.applicationContext,
+                    classicDiscoveryReceiver,
+                    foundFilter,
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+                classicDiscoveryReceiverRegistered = true
+            }
             classicLookupTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
             val timeout = Runnable {
                 val fallback = synchronized(stateLock) {
@@ -814,18 +866,20 @@ object NearbyPairingManager {
         context: Context,
         found: BluetoothDevice,
         targetName: String,
+        extraName: String? = null,
+        extraClass: BluetoothClass? = null,
     ) {
         val foundType = try {
             found.type
         } catch (_: SecurityException) {
             BluetoothDevice.DEVICE_TYPE_UNKNOWN
         }
-        val foundMajor = try {
+        val foundMajor = extraClass?.majorDeviceClass ?: try {
             found.bluetoothClass?.majorDeviceClass
         } catch (_: SecurityException) {
             null
         }
-        val foundName = try {
+        val foundName = extraName?.trim()?.takeIf { it.isNotEmpty() } ?: try {
             found.name?.trim()
         } catch (_: SecurityException) {
             null
@@ -1135,6 +1189,13 @@ object NearbyPairingManager {
         val wasActive = classicLookupTargetName != null
         classicLookupTargetName = null
         classicLookupFallbackDevice = null
+        if (classicDiscoveryReceiverRegistered) {
+            try {
+                context.applicationContext.unregisterReceiver(classicDiscoveryReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            classicDiscoveryReceiverRegistered = false
+        }
         if (wasActive) {
             try {
                 val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -1144,6 +1205,17 @@ object NearbyPairingManager {
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private fun extractBluetoothClass(intent: Intent): BluetoothClass? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_CLASS, BluetoothClass::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_CLASS)
+        }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun extractBluetoothDevice(intent: Intent): BluetoothDevice? = try {
