@@ -117,7 +117,8 @@ internal class NearbySightingTracker(
         synchronized(lock) {
             val lastSuppressed = suppressedLastSeenMs[cleanMac]
             if (lastSuppressed != null) {
-                if (nowMs - lastSuppressed < reappearGapMs) {
+                val gapMs = nowMs - lastSuppressed
+                if (gapMs < reappearGapMs) {
                     // Device is still continuously advertising from the dismissed/launched session;
                     // slide the presence timestamp forward so it stays quiet until put back in the case.
                     suppressedLastSeenMs[cleanMac] = nowMs
@@ -125,6 +126,9 @@ internal class NearbySightingTracker(
                 } else {
                     // Device went silent for >= reappearGapMs (e.g. put back in case) and reappeared.
                     suppressedLastSeenMs.remove(cleanMac)
+                    if (BuildConfig.DEBUG) {
+                        MoondropStateStore.log("Nearby re-armed after ${gapMs}ms silence")
+                    }
                 }
             }
 
@@ -227,7 +231,7 @@ internal class NearbySightingTracker(
         const val DEFAULT_REQUIRED_HITS = 2
         const val DEFAULT_HIT_WINDOW_MS = 6_500L
         const val DEFAULT_STALE_SIGHTING_MS = 15_000L
-        const val DEFAULT_REAPPEAR_GAP_MS = 7_000L
+        const val DEFAULT_REAPPEAR_GAP_MS = 4_500L
         const val DEFAULT_MAX_TRACKED_DEVICES = 32
 
         /**

@@ -311,6 +311,9 @@
     <string name="settings_finish_setup_desc">授予缺少的权限，以便 MoonPair 连接耳机并显示连接弹窗。</string>
     <string name="settings_allow_bluetooth">允许蓝牙</string>
     <string name="settings_allow_overlay">允许悬浮窗</string>
+    <string name="settings_bg_restricted_title">后台运行受限</string>
+    <string name="settings_bg_restricted_desc">系统正在限制 MoonPair 在后台运行。请将应用电池用量设为“无限制”，以保持后台监听与附近发现弹窗正常工作。</string>
+    <string name="settings_allow_background">允许后台运行</string>
     <string name="settings_section_appearance">外观</string>
     <string name="settings_theme_appearance_title">主题与外观</string>
     <string name="settings_theme_appearance_sub">切换主题、深浅色、AMOLED 纯黑与色彩规范</string>

@@ -311,6 +311,9 @@
     <string name="settings_finish_setup_desc">Grant missing permissions so MoonPair can connect to earbuds and display the connection sheet.</string>
     <string name="settings_allow_bluetooth">Allow Bluetooth</string>
     <string name="settings_allow_overlay">Allow Overlay</string>
+    <string name="settings_bg_restricted_title">Background usage restricted</string>
+    <string name="settings_bg_restricted_desc">Android is stopping MoonPair in the background. Set App battery usage to Unrestricted so Background Monitor and Nearby Pairing stay active.</string>
+    <string name="settings_allow_background">Allow Background</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_appearance_title">Theme &amp; Appearance</string>
     <string name="settings_theme_appearance_sub">Themes, dark mode, AMOLED black &amp; color spec</string>
