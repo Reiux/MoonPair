@@ -111,7 +111,9 @@ internal class NearbySightingTracker(
         val cleanMac = macAddress.trim().uppercase(Locale.US)
         val cleanName = deviceName?.trim().orEmpty()
         if (cleanMac.isEmpty() || cleanName.isEmpty()) return SightingDecision.Ignored
-        if (isOsConnected) return SightingDecision.Ignored
+        // Only show the Nearby Pairing popup for genuinely unpaired earbuds; already-paired
+        // earbuds auto-reconnect via Android and should show the normal connected popup directly.
+        if (isBonded || isOsConnected) return SightingDecision.Ignored
         if (rssi < minRssiDbm || rssi > maxPlausibleRssiDbm) return SightingDecision.Ignored
         if (!isDiscoverableAd(advertiseFlags)) return SightingDecision.Ignored
         if (!DeviceProfiles.isMoondropBtDevice(cleanName)) return SightingDecision.Ignored
@@ -1042,11 +1044,23 @@ object NearbyPairingManager {
      * Returns `true` if an open nearby-pairing popup already owns the transition (so caller
      * doesn't need to re-fire a separate popup launch).
      */
-    fun onMoondropDeviceConnected(context: Context, macAddress: String?): Boolean {
+    fun onMoondropDeviceConnected(
+        context: Context,
+        macAddress: String?,
+        deviceName: String? = null,
+    ): Boolean {
         val current = _state.value
+        val sameModel = current != null && !deviceName.isNullOrBlank() && (
+            deviceName.trim().equals(current.deviceName, ignoreCase = true) ||
+                DeviceProfiles.resolveBt(deviceName).let { p ->
+                    p.keyword != "DEFAULT" && p.keyword == DeviceProfiles.resolveBt(current.deviceName).keyword
+                }
+            )
         val matchedNearby = current != null && !current.isSimulated && (
             macAddress.isNullOrBlank() ||
                 current.macAddress.equals(macAddress, ignoreCase = true) ||
+                current.bleMacAddress.equals(macAddress, ignoreCase = true) ||
+                sameModel ||
                 current.phase == NearbyPairingPhase.CONNECTING ||
                 current.phase == NearbyPairingPhase.PAIRING
             )

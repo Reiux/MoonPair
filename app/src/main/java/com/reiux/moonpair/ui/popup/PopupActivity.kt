@@ -312,12 +312,10 @@ private fun ExpressiveFastPairPopup(
     }
 
     // Complete seamless nearby -> connected handoff once live device state connects
-    LaunchedEffect(state.isConnected, state.macAddress, nearbyState?.macAddress, nearbyState?.phase) {
+    LaunchedEffect(state.isConnected, state.macAddress, state.deviceName, nearbyState?.macAddress, nearbyState?.phase) {
         val nearby = nearbyState ?: return@LaunchedEffect
-        if (!nearby.isSimulated && state.isConnected && !state.isUsbDevice &&
-            state.macAddress.equals(nearby.macAddress, ignoreCase = true)
-        ) {
-            NearbyPairingManager.onMoondropDeviceConnected(context, state.macAddress)
+        if (!nearby.isSimulated && state.isConnected && !state.isUsbDevice) {
+            NearbyPairingManager.onMoondropDeviceConnected(context, state.macAddress, state.deviceName)
         }
     }
 

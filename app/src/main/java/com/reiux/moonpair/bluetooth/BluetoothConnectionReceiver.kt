@@ -95,6 +95,15 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         when (action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                val bondState = try {
+                    device.bondState
+                } catch (_: SecurityException) {
+                    BluetoothDevice.BOND_NONE
+                }
+                if (bondState == BluetoothDevice.BOND_BONDING) {
+                    MoondropStateStore.log("ACL connected mid-pairing; waiting for bond completion")
+                    return
+                }
                 MoondropStateStore.log("ACL connected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
                 if (AppPreferences.settings.value.backgroundMonitorEnabled &&
                     !MoondropStateStore.state.value.isMonitoring &&
@@ -106,7 +115,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 MoondropProtocolClient.refreshKnownDevices(context)
                 // Wait 1100ms so Android's SDP + A2DP + HFP + encryption completes before SPP opens
                 MoondropProtocolClient.inspectDevice(context, device, forceReconnect = false, delayMs = 1100L)
-                val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address)
+                val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address, deviceName)
                 if (!handledByNearby) {
                     launchPopupIfAllowed(context)
                 }
@@ -124,7 +133,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                     DeviceArtworkCache.prefetchAsync(context, deviceName ?: "")
                     MoondropProtocolClient.refreshKnownDevices(context)
                     MoondropProtocolClient.inspectDevice(context, device, forceReconnect = false, delayMs = 700L)
-                    val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address)
+                    val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address, deviceName)
                     if (!handledByNearby) {
                         launchPopupIfAllowed(context)
                     }

@@ -103,6 +103,16 @@ class NearbyPairingManagerTest {
         val tracker = NearbySightingTracker()
         val mac = "25:05:29:B6:63:A3"
 
+        // Already-paired (bonded) devices — even while still auto-reconnecting — must never trigger Nearby Pairing
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(mac, "Space Travel 2", -45, 0x02, isBonded = true, isOsConnected = false, nowMs = 500L),
+        )
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(mac, "Space Travel 2", -45, 0x02, isBonded = true, isOsConnected = false, nowMs = 800L),
+        )
+
         // Already OS-connected devices never trigger nearby popup
         assertEquals(
             SightingDecision.Ignored,
