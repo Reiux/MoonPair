@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -43,6 +44,7 @@ data class NearbyPairingUiState(
     val deviceName: String,
     val displayModel: String,
     val macAddress: String,
+    val bleMacAddress: String = macAddress,
     @DrawableRes val imageRes: Int,
     val rssi: Int,
     val isAlreadyBonded: Boolean,
@@ -241,6 +243,33 @@ internal class NearbySightingTracker(
         fun isDiscoverableAd(advertiseFlags: Int): Boolean =
             advertiseFlags >= 0 && (advertiseFlags and 0x03) != 0
 
+        /**
+         * Pure classifier for dual-MAC earbuds (e.g. Bluetrum Space Travel 2):
+         * BLE advertisements come from an uncategorized MAC (`CoD 0x001F00`, `63:A3`), whereas
+         * the pairable Classic BR/EDR audio endpoint has `Major.AUDIO_VIDEO` (`CoD 0x240404`, `63:F6`).
+         */
+        fun needsClassicAudioResolution(deviceType: Int, majorDeviceClass: Int?): Boolean {
+            if (deviceType == BluetoothDevice.DEVICE_TYPE_LE) return true
+            return majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO
+        }
+
+        fun isClassicAudioCandidate(
+            candidateName: String?,
+            targetName: String,
+            candidateType: Int,
+            candidateMajorDeviceClass: Int?,
+        ): Boolean {
+            if (candidateType == BluetoothDevice.DEVICE_TYPE_LE) return false
+            if (candidateMajorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return false
+            val cleanCandidate = candidateName?.trim().orEmpty()
+            val cleanTarget = targetName.trim()
+            if (cleanCandidate.isEmpty() || cleanTarget.isEmpty()) return false
+            if (cleanCandidate.equals(cleanTarget, ignoreCase = true)) return true
+            val candProfile = DeviceProfiles.resolveBt(cleanCandidate)
+            val targProfile = DeviceProfiles.resolveBt(cleanTarget)
+            return candProfile.keyword != "DEFAULT" && candProfile.keyword == targProfile.keyword
+        }
+
         /** Parses raw BLE EIR/AD bytes (e.g. from `ScanRecord.bytes`) for verification and fallback. */
         fun parseRawBleAdvertisement(rawBytes: ByteArray): ParsedBleAdvertisement {
             var flags: Int? = null
@@ -291,7 +320,7 @@ internal class NearbySightingTracker(
  */
 object NearbyPairingManager {
     private const val PAIRING_TIMEOUT_MS = 20_000L
-    private const val CLASSIC_LOOKUP_TIMEOUT_MS = 4_000L
+    private const val CLASSIC_LOOKUP_TIMEOUT_MS = 6_000L
     private const val SIM_NEARBY_MAC = "SIM:NEARBY:ST2"
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -443,7 +472,10 @@ object NearbyPairingManager {
         if (_state.value != null) return false
 
         val activeDevice = MoondropStateStore.state.value
-        if (activeDevice.isConnected && !activeDevice.isUsbDevice && !activeDevice.isSimulatedDevice) {
+        if ((activeDevice.isConnected || activeDevice.isConnecting) &&
+            !activeDevice.isUsbDevice &&
+            !activeDevice.isSimulatedDevice
+        ) {
             return false
         }
 
@@ -528,7 +560,10 @@ object NearbyPairingManager {
         if (_state.value != null) return
 
         val activeDevice = MoondropStateStore.state.value
-        if (activeDevice.isConnected && !activeDevice.isUsbDevice && !activeDevice.isSimulatedDevice) {
+        if ((activeDevice.isConnected || activeDevice.isConnecting) &&
+            !activeDevice.isUsbDevice &&
+            !activeDevice.isSimulatedDevice
+        ) {
             refreshScanningState(context)
             return
         }
@@ -549,12 +584,15 @@ object NearbyPairingManager {
             ?: scanRecord?.bytes?.let { NearbySightingTracker.parseRawBleAdvertisement(it).flags }
             ?: -1
 
-        val isBonded = try {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        val matchedBondedAudio = findMatchingBondedAudioDevice(adapter, rawName)
+        val isBonded = matchedBondedAudio != null || try {
             device.bondState == BluetoothDevice.BOND_BONDED
         } catch (_: SecurityException) {
             false
         }
-        val isOsConnected = isBonded && MoondropProtocolClient.isDeviceConnectedAtOs(device)
+        val isOsConnected = (matchedBondedAudio != null && MoondropProtocolClient.isDeviceConnectedAtOs(matchedBondedAudio)) ||
+            (isBonded && MoondropProtocolClient.isDeviceConnectedAtOs(device))
         val nowMs = System.currentTimeMillis()
 
         val decision = tracker.recordSighting(
@@ -642,10 +680,33 @@ object NearbyPairingManager {
             cancelPendingTimersLocked()
         }
 
+        // Dual-MAC earbuds (e.g. Bluetrum Space Travel 2) advertise BLE on an uncategorized MAC (63:A3)
+        // while the real Classic BR/EDR audio device sits on an AUDIO_VIDEO MAC (63:F6).
+        // First check if a matching bonded AUDIO_VIDEO device already exists so we reconnect it directly.
+        val bondedAudio = findMatchingBondedAudioDevice(adapter, current.deviceName)
+        if (bondedAudio != null) {
+            _state.update {
+                it?.copy(
+                    macAddress = bondedAudio.address ?: it.macAddress,
+                    isAlreadyBonded = true,
+                    phase = NearbyPairingPhase.CONNECTING,
+                    failureIsCanceled = false,
+                )
+            }
+            schedulePairingTimeout(appCtx)
+            requestAudioProfilesAndProtocolConnect(appCtx, bondedAudio)
+            return
+        }
+
         val bondState = try {
             device.bondState
         } catch (_: SecurityException) {
             BluetoothDevice.BOND_NONE
+        }
+        val majorClass = try {
+            device.bluetoothClass?.majorDeviceClass
+        } catch (_: SecurityException) {
+            null
         }
 
         when (bondState) {
@@ -669,12 +730,45 @@ object NearbyPairingManager {
             else -> {
                 _state.update { it?.copy(phase = NearbyPairingPhase.PAIRING, failureIsCanceled = false) }
                 schedulePairingTimeout(appCtx)
-                if (current.deviceType == BluetoothDevice.DEVICE_TYPE_LE) {
+                if (NearbySightingTracker.needsClassicAudioResolution(current.deviceType, majorClass)) {
+                    MoondropStateStore.log(
+                        "Resolving Classic BR/EDR audio address for ${if (BuildConfig.DEBUG) current.deviceName else current.displayModel}",
+                    )
                     startTargetedClassicLookupThenBond(appCtx, adapter, current.deviceName, device)
                 } else {
                     initiateBond(appCtx, device)
                 }
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun findMatchingBondedAudioDevice(
+        adapter: BluetoothAdapter?,
+        targetName: String,
+    ): BluetoothDevice? {
+        val bonded = try {
+            adapter?.bondedDevices
+        } catch (_: SecurityException) {
+            null
+        } ?: return null
+        return bonded.firstOrNull { dev ->
+            val devName = try {
+                dev.name?.trim()
+            } catch (_: SecurityException) {
+                null
+            }
+            val devType = try {
+                dev.type
+            } catch (_: SecurityException) {
+                BluetoothDevice.DEVICE_TYPE_UNKNOWN
+            }
+            val major = try {
+                dev.bluetoothClass?.majorDeviceClass
+            } catch (_: SecurityException) {
+                null
+            }
+            NearbySightingTracker.isClassicAudioCandidate(devName, targetName, devType, major)
         }
     }
 
@@ -726,22 +820,25 @@ object NearbyPairingManager {
         } catch (_: SecurityException) {
             BluetoothDevice.DEVICE_TYPE_UNKNOWN
         }
-        if (foundType == BluetoothDevice.DEVICE_TYPE_LE) return
+        val foundMajor = try {
+            found.bluetoothClass?.majorDeviceClass
+        } catch (_: SecurityException) {
+            null
+        }
         val foundName = try {
             found.name?.trim()
         } catch (_: SecurityException) {
             null
-        } ?: return
-        if (!foundName.equals(targetName, ignoreCase = true) &&
-            DeviceProfiles.resolveBt(foundName).keyword != DeviceProfiles.resolveBt(targetName).keyword
-        ) {
-            return
         }
+        if (!NearbySightingTracker.isClassicAudioCandidate(foundName, targetName, foundType, foundMajor)) return
 
         synchronized(stateLock) {
             if (classicLookupTargetName == null) return
             stopClassicLookupLocked(context)
         }
+        MoondropStateStore.log(
+            "Resolved Classic BR/EDR audio device: ${if (BuildConfig.DEBUG) "${found.address} ($foundName)" else "audio headset"}",
+        )
         _state.update {
             it?.copy(
                 macAddress = found.address ?: it.macAddress,
@@ -912,6 +1009,9 @@ object NearbyPairingManager {
                 if (!macAddress.isNullOrBlank()) {
                     tracker.clearCooldown(macAddress)
                 }
+                if (!current.bleMacAddress.equals(macAddress, ignoreCase = true)) {
+                    tracker.clearCooldown(current.bleMacAddress)
+                }
             } else {
                 _state.update {
                     it?.copy(
@@ -940,7 +1040,11 @@ object NearbyPairingManager {
             prev
         }
         if (applyCooldown && current != null && !current.isSimulated) {
-            tracker.markDismissed(current.macAddress, System.currentTimeMillis())
+            val nowMs = System.currentTimeMillis()
+            tracker.markDismissed(current.bleMacAddress, nowMs)
+            if (!current.macAddress.equals(current.bleMacAddress, ignoreCase = true)) {
+                tracker.markDismissed(current.macAddress, nowMs)
+            }
         }
         refreshScanningState(context)
     }

@@ -167,4 +167,42 @@ class NearbyPairingManagerTest {
         )
         assertTrue(decision is SightingDecision.TriggerPopup)
     }
+
+    @Test
+    fun classicAudioResolution_distinguishesBluetrumBleMacFromClassicAudioMac() {
+        // Space Travel 2 BLE MAC (63:A3): DEVICE_TYPE_DUAL (3), CoD 0x001F00 (Major UNCATEGORIZED = 0x1F00)
+        assertTrue(NearbySightingTracker.needsClassicAudioResolution(deviceType = 3, majorDeviceClass = 0x1F00))
+        // Pure LE device: always needs Classic audio resolution
+        assertTrue(NearbySightingTracker.needsClassicAudioResolution(deviceType = 2, majorDeviceClass = 0x0400))
+        // Single-MAC Dual/Classic headset with Major AUDIO_VIDEO (0x0400): can bond directly
+        assertFalse(NearbySightingTracker.needsClassicAudioResolution(deviceType = 3, majorDeviceClass = 0x0400))
+
+        // Classic candidate filter accepts 63:F6 ([BR/EDR] type=1, Major AUDIO_VIDEO 0x0400)
+        assertTrue(
+            NearbySightingTracker.isClassicAudioCandidate(
+                candidateName = "Space Travel 2",
+                targetName = "Space Travel 2",
+                candidateType = 1,
+                candidateMajorDeviceClass = 0x0400,
+            ),
+        )
+        // Rejects duplicate 63:A3 ([DUAL] type=3, Major UNCATEGORIZED 0x1F00)
+        assertFalse(
+            NearbySightingTracker.isClassicAudioCandidate(
+                candidateName = "Space Travel 2",
+                targetName = "Space Travel 2",
+                candidateType = 3,
+                candidateMajorDeviceClass = 0x1F00,
+            ),
+        )
+        // Rejects unrelated headset
+        assertFalse(
+            NearbySightingTracker.isClassicAudioCandidate(
+                candidateName = "Sony WH-1000XM5",
+                targetName = "Space Travel 2",
+                candidateType = 1,
+                candidateMajorDeviceClass = 0x0400,
+            ),
+        )
+    }
 }
