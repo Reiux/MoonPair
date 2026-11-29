@@ -99,7 +99,7 @@ class NearbyPairingManagerTest {
     }
 
     @Test
-    fun tracker_enforcesDismissCooldownAndSkipsAlreadyConnectedDevices() {
+    fun tracker_suppressesWhileContinuousAndRetriggersAfterCaseReappearGap() {
         val tracker = NearbySightingTracker()
         val mac = "25:05:29:B6:63:A3"
 
@@ -113,31 +113,30 @@ class NearbyPairingManagerTest {
             tracker.recordSighting(mac, "Space Travel 2", -55, 0x02, isBonded = true, isOsConnected = true, nowMs = 1300L),
         )
 
-        // User dismisses popup -> suppressed for 10 minutes
+        // User dismisses popup at t = 10_000 ms while buds stay out and keep advertising every ~2s
         tracker.markDismissed(mac, nowMs = 10_000L)
-        assertEquals(
-            SightingDecision.Ignored,
-            tracker.recordSighting(mac, "Space Travel 2", -58, 0x02, isBonded = false, isOsConnected = false, nowMs = 20_000L),
-        )
-        assertEquals(
-            SightingDecision.Ignored,
-            tracker.recordSighting(mac, "Space Travel 2", -58, 0x02, isBonded = false, isOsConnected = false, nowMs = 20_300L),
-        )
+        for (step in 1..20) {
+            val t = 10_000L + step * 2_000L // continuous presence for 40 seconds straight
+            assertEquals(
+                SightingDecision.Ignored,
+                tracker.recordSighting(mac, "Space Travel 2", -45, 0x02, isBonded = false, isOsConnected = false, nowMs = t),
+            )
+        }
 
-        // After 10-minute cooldown expires, two hits trigger again cleanly
-        val afterCooldown = 10_000L + NearbySightingTracker.DEFAULT_DISMISS_COOLDOWN_MS + 1L
+        // User puts buds back into case (silence >= 7s) and removes them again at t = 58_000 ms
+        val afterCaseGap = 50_000L + NearbySightingTracker.DEFAULT_REAPPEAR_GAP_MS + 100L
         assertEquals(
-            SightingDecision.Ignored,
-            tracker.recordSighting(mac, "Space Travel 2", -68, 0x02, isBonded = false, isOsConnected = false, nowMs = afterCooldown),
+            SightingDecision.Ignored, // Hit #1 of fresh session
+            tracker.recordSighting(mac, "Space Travel 2", -48, 0x02, isBonded = false, isOsConnected = false, nowMs = afterCaseGap),
         )
         val retriggered = tracker.recordSighting(
             mac,
             "Space Travel 2",
-            -70,
+            -46,
             0x02,
             isBonded = false,
             isOsConnected = false,
-            nowMs = afterCooldown + 303L,
+            nowMs = afterCaseGap + 303L,
         )
         assertTrue(retriggered is SightingDecision.TriggerPopup)
     }
@@ -151,10 +150,10 @@ class NearbyPairingManagerTest {
             SightingDecision.Ignored,
             tracker.recordSighting(mac, "Space Travel 2", -62, 0x02, isBonded = false, isOsConnected = false, nowMs = 1000L),
         )
-        // Next hit arrives 5 seconds later (> 3.5s hit window) -> starts a fresh window instead of triggering
+        // Next hit arrives 8 seconds later (> 6.5s hit window) -> starts a fresh window instead of triggering
         assertEquals(
             SightingDecision.Ignored,
-            tracker.recordSighting(mac, "Space Travel 2", -62, 0x02, isBonded = false, isOsConnected = false, nowMs = 6000L),
+            tracker.recordSighting(mac, "Space Travel 2", -62, 0x02, isBonded = false, isOsConnected = false, nowMs = 9000L),
         )
         // Confirming hit within the new window triggers
         val decision = tracker.recordSighting(
@@ -164,7 +163,7 @@ class NearbyPairingManagerTest {
             0x02,
             isBonded = false,
             isOsConnected = false,
-            nowMs = 6350L,
+            nowMs = 9350L,
         )
         assertTrue(decision is SightingDecision.TriggerPopup)
     }

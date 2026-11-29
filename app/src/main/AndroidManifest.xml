@@ -110,7 +110,8 @@
         <service
             android:name=".bluetooth.BluetoothMonitorService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="false" />
 
         <service
             android:name=".service.AncTileService"
