@@ -1371,6 +1371,8 @@ object DeviceProfiles {
         "moca",
         "sparks",
         "singer",
+        "voyager",
+        "evo 2",
     )
 
     private val EXACT_AMBIGUOUS_BT_NAMES = setOf(
@@ -1400,6 +1402,9 @@ object DeviceProfiles {
         "sparks",
         "singer",
         "singer headphone",
+        "voyager",
+        "evo 2",
+        "evo2",
     )
 
     private val UNAMBIGUOUS_KEYWORDS = listOf(
@@ -1510,6 +1515,7 @@ object DeviceProfiles {
         if (name.isNullOrBlank()) return false
         if (matchProfileList(BT_PROFILES, name) != null) return true
         val normalized = name.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (normalized == "block") return true
         if (normalized.contains("moondrop") || normalized.contains("水月雨")) {
             val anyMatch = matchProfileList(PROFILES, name)
             return anyMatch == null || !anyMatch.isUsbDevice

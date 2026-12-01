@@ -152,6 +152,12 @@ class MoondropProtocolTest {
         )
         assertNull(gaiaAwaitingFirstBattery.displayLeftBattery)
         assertNull(gaiaAwaitingFirstBattery.displayRightBattery)
+
+        // Once GAIA battery fallback is allowed (e.g. firmware lacks F_BATTERY or grace timer elapsed),
+        // HFP overallBattery is shown cleanly instead of leaving UI blank.
+        val gaiaWithoutBatteryFeature = gaiaAwaitingFirstBattery.copy(gaiaBatteryFallbackAllowed = true)
+        assertEquals(100, gaiaWithoutBatteryFeature.displayLeftBattery)
+        assertEquals(100, gaiaWithoutBatteryFeature.displayRightBattery)
     }
 
     @Test

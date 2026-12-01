@@ -379,6 +379,7 @@ data class MoondropDeviceState(
     val caseBattery: Int? = null,
     val supportsCaseBattery: Boolean = false,
     val overallBattery: Int? = null,
+    val gaiaBatteryFallbackAllowed: Boolean = false,
     val earbudColorCode: Int? = null,
     val earbudSerial: String? = null,
     val ancMode: AncMode = AncMode.NORMAL,
@@ -446,7 +447,7 @@ data class MoondropDeviceState(
      * on dual-earbud TWS models so single-earbud removal doesn't briefly flash both buds online.
      */
     private val allowHfpBatteryFallback: Boolean
-        get() = isSingleBattery || isUsbDevice || isSpeaker ||
+        get() = isSingleBattery || isUsbDevice || isSpeaker || gaiaBatteryFallbackAllowed ||
             (!isConnecting && protocolType != ProtocolType.GAIA_RFCOMM && protocolType != ProtocolType.GAIA_BLE)
 
     val displayLeftBattery: Int?
@@ -897,6 +898,7 @@ object MoondropStateStore {
                     caseBattery = if (isConnected && !isUsbDev) snap.caseBattery else null,
                     supportsCaseBattery = if (isUsbDev) false else (profile.supportsCaseBattery || snap.supportsCaseBattery),
                     overallBattery = if (isConnected && !isUsbDev) snap.overallBattery else null,
+                    gaiaBatteryFallbackAllowed = false,
                     earbudColorCode = if (isUsbDev) null else snap.earbudColorCode,
                     ancMode = if (isUsbDev) AncMode.NORMAL else snap.ancMode,
                     supportedAncModes = if (isUsbDev) emptyList() else profile.supportedAncModes,
@@ -987,6 +989,7 @@ object MoondropStateStore {
                     caseBattery = null,
                     supportsCaseBattery = if (isUsbDev) false else profile.supportsCaseBattery,
                     overallBattery = null,
+                    gaiaBatteryFallbackAllowed = false,
                     ancMode = AncMode.NORMAL,
                     supportedAncModes = if (isUsbDev) emptyList() else profile.supportedAncModes,
                     supportsWind = if (isUsbDev) false else profile.supportsWind,
