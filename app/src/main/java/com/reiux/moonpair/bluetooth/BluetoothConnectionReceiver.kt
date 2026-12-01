@@ -188,8 +188,10 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 rightBattery = null,
                 caseBattery = null,
                 overallBattery = null,
+                gaiaBatteryFallbackAllowed = false,
                 gainLevel = null,
                 eqHardwareEditable = false,
+                protocolType = ProtocolType.UNKNOWN,
             )
         }
         MoondropStateStore.log("Disconnected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")

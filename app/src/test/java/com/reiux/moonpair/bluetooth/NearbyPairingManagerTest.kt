@@ -37,11 +37,18 @@ class NearbyPairingManagerTest {
         assertTrue(DeviceProfiles.isMoondropBtDevice("MOONDROP Pudding"))
         assertTrue(DeviceProfiles.isMoondropBtDevice("MOONDROP Golden Ages 2"))
         assertTrue(DeviceProfiles.isMoondropBtDevice("Robin"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("Block"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("MOONDROP Voyager"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("Voyager"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("MOONDROP EVO 2"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("EVO 2"))
 
-        // USB-only DACs/cables and unrelated devices must not trigger Bluetooth pairing popups
+        // USB-only DACs/cables and unrelated devices (including third-party "Voyager"/"Evo 2") must not match
         assertFalse(DeviceProfiles.isMoondropBtDevice("MOONDROP DAWN PRO 2"))
         assertFalse(DeviceProfiles.isMoondropBtDevice("Echo-A"))
         assertFalse(DeviceProfiles.isMoondropBtDevice("May"))
+        assertFalse(DeviceProfiles.isMoondropBtDevice("Poly Voyager 5200"))
+        assertFalse(DeviceProfiles.isMoondropBtDevice("Audio Evo 2"))
         assertFalse(DeviceProfiles.isMoondropBtDevice("Samsung Smart AC"))
         assertFalse(DeviceProfiles.isMoondropBtDevice("   "))
     }
@@ -214,5 +221,63 @@ class NearbyPairingManagerTest {
                 candidateMajorDeviceClass = 0x0400,
             ),
         )
+        // Unlisted Moondrop model (resolves to DeviceProfiles.DEFAULT) MUST NOT match unrelated third-party headset
+        assertFalse(
+            NearbySightingTracker.isClassicAudioCandidate(
+                candidateName = "Sony WH-1000XM5",
+                targetName = "MOONDROP Aria TWS",
+                candidateType = 1,
+                candidateMajorDeviceClass = 0x0400,
+            ),
+        )
+        // Exact name match still succeeds for unlisted Moondrop model
+        assertTrue(
+            NearbySightingTracker.isClassicAudioCandidate(
+                candidateName = "MOONDROP Aria TWS",
+                targetName = "MOONDROP Aria TWS",
+                candidateType = 1,
+                candidateMajorDeviceClass = 0x0400,
+            ),
+        )
+    }
+
+    @Test
+    fun unlistedModelName_ouiCorrelation_andRotatedMacSpamCooldown() {
+        // 1. OUI correlation accepts Bluetrum dual-MAC pair and rejects random/mismatched MACs
+        assertTrue(NearbySightingTracker.sharesOuiPrefix("25:05:29:B6:63:A3", "25:05:29:B6:63:F6"))
+        assertFalse(NearbySightingTracker.sharesOuiPrefix("25:05:29:B6:63:A3", "AA:BB:CC:11:22:33"))
+        // Locally administered bit (0x02) set on first octet -> random BLE MAC must not OUI-match
+        assertFalse(NearbySightingTracker.sharesOuiPrefix("26:05:29:B6:63:A3", "26:05:29:B6:63:F6"))
+
+        // 2. Unlisted Moondrop model preserves its own clean name instead of "MOONDROP Earbuds"
+        val tracker = NearbySightingTracker()
+        val mac = "25:05:29:11:22:33"
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(mac, "MOONDROP Aria TWS", -55, 0x02, isBonded = false, isOsConnected = false, nowMs = 1000L),
+        )
+        val unlisted = tracker.recordSighting(mac, "MOONDROP Aria TWS", -55, 0x02, isBonded = false, isOsConnected = false, nowMs = 1300L)
+        assertTrue(unlisted is SightingDecision.TriggerPopup)
+        assertEquals("MOONDROP Aria TWS", (unlisted as SightingDecision.TriggerPopup).displayModel)
+
+        // 3. Dismissing blocks rapid randomized-MAC spoofing for the same model during modelDismissCooldownMs
+        tracker.markDismissed(mac, nowMs = 2000L, deviceName = "MOONDROP Aria TWS")
+        val spoofMac = "6E:11:22:33:44:55"
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(spoofMac, "MOONDROP Aria TWS", -50, 0x02, isBonded = false, isOsConnected = false, nowMs = 3000L),
+        )
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(spoofMac, "MOONDROP Aria TWS", -50, 0x02, isBonded = false, isOsConnected = false, nowMs = 3300L),
+        )
+        // Meanwhile, the user's own same-MAC earbuds still re-arm after reappearGapMs (4.5s)
+        val afterCaseGap = 2000L + NearbySightingTracker.DEFAULT_REAPPEAR_GAP_MS + 100L
+        assertEquals(
+            SightingDecision.Ignored,
+            tracker.recordSighting(mac, "MOONDROP Aria TWS", -55, 0x02, isBonded = false, isOsConnected = false, nowMs = afterCaseGap),
+        )
+        val rearmed = tracker.recordSighting(mac, "MOONDROP Aria TWS", -55, 0x02, isBonded = false, isOsConnected = false, nowMs = afterCaseGap + 300L)
+        assertTrue(rearmed is SightingDecision.TriggerPopup)
     }
 }

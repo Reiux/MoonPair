@@ -209,18 +209,29 @@ class PopupActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val incomingNearby = intent.getBooleanExtra(EXTRA_NEARBY_MODE, false)
+        if (!incomingNearby && NearbyPairingManager.state.value?.isSimulated == true) {
+            NearbyPairingManager.dismissCurrent(this, applyCooldown = false)
+        }
         isPreviewState = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
         userDismissedNearby = false
         intentSeq++
     }
 
+    override fun onStart() {
+        super.onStart()
+        NearbyPairingManager.setPopupVisible(true)
+    }
+
     override fun onResume() {
         super.onResume()
         awaitingUsbPermission = false
+        NearbyPairingManager.setPopupVisible(true)
     }
 
     override fun onStop() {
         super.onStop()
+        NearbyPairingManager.setPopupVisible(false)
         val keepAliveForSystemDialog = awaitingUsbPermission || NearbyPairingManager.isAwaitingSystemPairingDialog()
         if (!isChangingConfigurations && !keepAliveForSystemDialog) {
             if (!userDismissedNearby && NearbyPairingManager.state.value != null) {
@@ -231,6 +242,7 @@ class PopupActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        NearbyPairingManager.setPopupVisible(false)
         awaitingUsbPermission = false
         super.onDestroy()
     }
@@ -262,17 +274,21 @@ private fun ExpressiveFastPairPopup(
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
     var visible by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
     var dismissJob by remember { mutableStateOf<Job?>(null) }
     val backProgress = remember { Animatable(0f) }
 
     fun dismissSmoothly() {
+        if (isDismissing) return
+        isDismissing = true
+        val hadNearby = nearbyState != null
         dismissJob?.cancel()
-        if (nearbyState != null) {
-            onDismissNearby()
-        }
         dismissJob = scope.launch {
             visible = false
             delay(220)
+            if (hadNearby) {
+                onDismissNearby()
+            }
             onFinish()
         }
     }
@@ -307,6 +323,7 @@ private fun ExpressiveFastPairPopup(
     LaunchedEffect(intentSeq) {
         dismissJob?.cancel()
         dismissJob = null
+        isDismissing = false
         visible = true
         hasObservedActiveConnection = false
     }

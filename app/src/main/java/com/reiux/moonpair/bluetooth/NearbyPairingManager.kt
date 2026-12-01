@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import com.reiux.moonpair.BuildConfig
@@ -86,6 +87,7 @@ internal class NearbySightingTracker(
     private val hitWindowMs: Long = DEFAULT_HIT_WINDOW_MS,
     private val staleSightingMs: Long = DEFAULT_STALE_SIGHTING_MS,
     private val reappearGapMs: Long = DEFAULT_REAPPEAR_GAP_MS,
+    private val modelDismissCooldownMs: Long = DEFAULT_MODEL_DISMISS_COOLDOWN_MS,
     private val maxTrackedDevices: Int = DEFAULT_MAX_TRACKED_DEVICES,
 ) {
     private data class SightingRecord(
@@ -95,9 +97,24 @@ internal class NearbySightingTracker(
         val bestRssi: Int,
     )
 
+    private data class ModelDismissRecord(
+        val sourceMac: String,
+        val untilMs: Long,
+    )
+
     private val lock = Any()
     private val sightings = LinkedHashMap<String, SightingRecord>()
     private val suppressedLastSeenMs = HashMap<String, Long>()
+    private val modelDismissCooldowns = HashMap<String, ModelDismissRecord>()
+
+    private fun modelKeyFor(cleanName: String): String {
+        val profile = DeviceProfiles.resolveBt(cleanName)
+        return if (profile !== DeviceProfiles.DEFAULT) {
+            profile.keyword
+        } else {
+            cleanName.lowercase(Locale.US)
+        }
+    }
 
     fun recordSighting(
         macAddress: String,
@@ -118,6 +135,7 @@ internal class NearbySightingTracker(
         if (!isDiscoverableAd(advertiseFlags)) return SightingDecision.Ignored
         if (!DeviceProfiles.isMoondropBtDevice(cleanName)) return SightingDecision.Ignored
 
+        val mKey = modelKeyFor(cleanName)
         synchronized(lock) {
             val lastSuppressed = suppressedLastSeenMs[cleanMac]
             if (lastSuppressed != null) {
@@ -133,6 +151,17 @@ internal class NearbySightingTracker(
                     if (BuildConfig.DEBUG) {
                         MoondropStateStore.log("Nearby re-armed after ${gapMs}ms silence")
                     }
+                }
+            }
+
+            // Rate-limit randomized-MAC BLE spam for the same model after user dismissal while
+            // still letting the user's own same-MAC earbuds re-trigger immediately after reappearGapMs.
+            val modelCooldown = modelDismissCooldowns[mKey]
+            if (modelCooldown != null) {
+                if (nowMs >= modelCooldown.untilMs) {
+                    modelDismissCooldowns.remove(mKey)
+                } else if (modelCooldown.sourceMac != cleanMac) {
+                    return SightingDecision.Ignored
                 }
             }
 
@@ -160,7 +189,7 @@ internal class NearbySightingTracker(
                 suppressedLastSeenMs[cleanMac] = nowMs
                 enforceSuppressionBoundsLocked(nowMs)
                 val profile = DeviceProfiles.resolveBt(cleanName)
-                val displayModel = if (profile.keyword != "DEFAULT") profile.displayModel else cleanName
+                val displayModel = if (profile !== DeviceProfiles.DEFAULT) profile.displayModel else cleanName
                 return SightingDecision.TriggerPopup(
                     profile = profile,
                     displayModel = displayModel,
@@ -173,22 +202,34 @@ internal class NearbySightingTracker(
         }
     }
 
-    fun markDismissed(macAddress: String, nowMs: Long) {
+    fun markDismissed(macAddress: String, nowMs: Long, deviceName: String? = null) {
         val cleanMac = macAddress.trim().uppercase(Locale.US)
         if (cleanMac.isEmpty()) return
+        val cleanName = deviceName?.trim().orEmpty()
         synchronized(lock) {
             sightings.remove(cleanMac)
             suppressedLastSeenMs[cleanMac] = nowMs
+            if (cleanName.isNotEmpty() && modelDismissCooldownMs > 0L) {
+                modelDismissCooldowns[modelKeyFor(cleanName)] = ModelDismissRecord(
+                    sourceMac = cleanMac,
+                    untilMs = nowMs + modelDismissCooldownMs,
+                )
+            }
             enforceSuppressionBoundsLocked(nowMs)
         }
     }
 
-    fun clearCooldown(macAddress: String) {
+    fun clearCooldown(macAddress: String, deviceName: String? = null) {
         val cleanMac = macAddress.trim().uppercase(Locale.US)
-        if (cleanMac.isEmpty()) return
+        val cleanName = deviceName?.trim().orEmpty()
         synchronized(lock) {
-            suppressedLastSeenMs.remove(cleanMac)
-            sightings.remove(cleanMac)
+            if (cleanMac.isNotEmpty()) {
+                suppressedLastSeenMs.remove(cleanMac)
+                sightings.remove(cleanMac)
+            }
+            if (cleanName.isNotEmpty()) {
+                modelDismissCooldowns.remove(modelKeyFor(cleanName))
+            }
         }
     }
 
@@ -196,6 +237,7 @@ internal class NearbySightingTracker(
         synchronized(lock) {
             sightings.clear()
             suppressedLastSeenMs.clear()
+            modelDismissCooldowns.clear()
         }
     }
 
@@ -210,6 +252,12 @@ internal class NearbySightingTracker(
         while (cIter.hasNext()) {
             if (nowMs - cIter.next().value >= reappearGapMs) {
                 cIter.remove()
+            }
+        }
+        val mIter = modelDismissCooldowns.entries.iterator()
+        while (mIter.hasNext()) {
+            if (nowMs >= mIter.next().value.untilMs) {
+                mIter.remove()
             }
         }
     }
@@ -227,6 +275,10 @@ internal class NearbySightingTracker(
             val oldestKey = suppressedLastSeenMs.entries.minByOrNull { it.value }?.key ?: break
             suppressedLastSeenMs.remove(oldestKey)
         }
+        while (modelDismissCooldowns.size > maxTrackedDevices) {
+            val oldestKey = modelDismissCooldowns.entries.minByOrNull { it.value.untilMs }?.key ?: break
+            modelDismissCooldowns.remove(oldestKey)
+        }
     }
 
     companion object {
@@ -236,6 +288,7 @@ internal class NearbySightingTracker(
         const val DEFAULT_HIT_WINDOW_MS = 6_500L
         const val DEFAULT_STALE_SIGHTING_MS = 15_000L
         const val DEFAULT_REAPPEAR_GAP_MS = 4_500L
+        const val DEFAULT_MODEL_DISMISS_COOLDOWN_MS = 10_000L
         const val DEFAULT_MAX_TRACKED_DEVICES = 32
 
         /**
@@ -269,7 +322,23 @@ internal class NearbySightingTracker(
             if (cleanCandidate.equals(cleanTarget, ignoreCase = true)) return true
             val candProfile = DeviceProfiles.resolveBt(cleanCandidate)
             val targProfile = DeviceProfiles.resolveBt(cleanTarget)
-            return candProfile.keyword != "DEFAULT" && candProfile.keyword == targProfile.keyword
+            return candProfile !== DeviceProfiles.DEFAULT && candProfile === targProfile
+        }
+
+        /**
+         * Returns true when both BD_ADDRs are valid globally-administered MACs sharing the same
+         * 3-octet vendor OUI prefix (e.g. Bluetrum `25:05:29:B6:63:A3` & `25:05:29:B6:63:F6`).
+         * Used to prioritize vendor-correlated Classic targets over arbitrary name-only matches.
+         */
+        fun sharesOuiPrefix(macA: String?, macB: String?): Boolean {
+            val partsA = macA?.trim()?.uppercase(Locale.US)?.split(':') ?: return false
+            val partsB = macB?.trim()?.uppercase(Locale.US)?.split(':') ?: return false
+            if (partsA.size != 6 || partsB.size != 6) return false
+            val firstOctetA = partsA[0].toIntOrNull(16) ?: return false
+            val firstOctetB = partsB[0].toIntOrNull(16) ?: return false
+            // Exclude locally-administered / random BLE addresses (U/L bit 0x02 set)
+            if ((firstOctetA and 0x02) != 0 || (firstOctetB and 0x02) != 0) return false
+            return partsA[0] == partsB[0] && partsA[1] == partsB[1] && partsA[2] == partsB[2]
         }
 
         /** Parses raw BLE EIR/AD bytes (e.g. from `ScanRecord.bytes`) for verification and fallback. */
@@ -323,6 +392,9 @@ internal class NearbySightingTracker(
 object NearbyPairingManager {
     private const val PAIRING_TIMEOUT_MS = 20_000L
     private const val CLASSIC_LOOKUP_TIMEOUT_MS = 6_000L
+    private const val CLASSIC_NON_OUI_GRACE_MS = 1_500L
+    private const val DETECTED_UNOPENED_TTL_MS = 45_000L
+    private const val BOND_DIALOG_RESUME_GRACE_MS = 2_000L
     private const val SIM_NEARBY_MAC = "SIM:NEARBY:ST2"
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -342,16 +414,30 @@ object NearbyPairingManager {
     private var isScanning: Boolean = false
 
     @Volatile
+    private var isPopupVisible: Boolean = false
+
+    @Volatile
+    private var lastBondCompletedMs: Long = 0L
+
+    @Volatile
     private var activeScanner: BluetoothLeScanner? = null
 
     @Volatile
     private var classicLookupTargetName: String? = null
 
     @Volatile
+    private var classicLookupBleMac: String? = null
+
+    @Volatile
     private var classicLookupFallbackDevice: BluetoothDevice? = null
+
+    @Volatile
+    private var pendingNonOuiClassicCandidate: BluetoothDevice? = null
 
     private var pairingTimeoutRunnable: Runnable? = null
     private var classicLookupTimeoutRunnable: Runnable? = null
+    private var classicNonOuiCommitRunnable: Runnable? = null
+    private var detectedTtlRunnable: Runnable? = null
     private var simStepRunnable: Runnable? = null
     private var receiverRegistered: Boolean = false
     private var btEventsReceiverRegistered: Boolean = false
@@ -359,8 +445,24 @@ object NearbyPairingManager {
 
     fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    fun isAwaitingSystemPairingDialog(): Boolean =
-        _state.value?.let { !it.isSimulated && it.phase == NearbyPairingPhase.PAIRING } == true
+    fun setPopupVisible(visible: Boolean) {
+        isPopupVisible = visible
+        if (visible) {
+            synchronized(stateLock) {
+                detectedTtlRunnable?.let { mainHandler.removeCallbacks(it) }
+                detectedTtlRunnable = null
+            }
+        }
+    }
+
+    fun isAwaitingSystemPairingDialog(): Boolean {
+        val cur = _state.value ?: return false
+        if (cur.isSimulated) return false
+        if (cur.phase == NearbyPairingPhase.PAIRING) return true
+        // Keep PopupActivity alive briefly while resuming from Android's Pair dialog into CONNECTING
+        return cur.phase == NearbyPairingPhase.CONNECTING &&
+            SystemClock.elapsedRealtime() - lastBondCompletedMs < BOND_DIALOG_RESUME_GRACE_MS
+    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -383,7 +485,19 @@ object NearbyPairingManager {
             val action = intent.action ?: return
             when (action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                    refreshScanningState(context)
+                    val btState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    if (btState == BluetoothAdapter.STATE_OFF || btState == BluetoothAdapter.STATE_TURNING_OFF) {
+                        synchronized(stateLock) {
+                            cancelPendingTimersLocked()
+                            stopClassicLookupLocked(context)
+                            stopBleScanLocked()
+                            if (_state.value?.isSimulated == false) {
+                                _state.value = null
+                            }
+                        }
+                    } else {
+                        refreshScanningState(context)
+                    }
                 }
 
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
@@ -473,6 +587,9 @@ object NearbyPairingManager {
             cancelPendingTimersLocked()
             stopClassicLookupLocked(appCtx)
             stopBleScanLocked()
+            if (_state.value?.isSimulated == false) {
+                _state.value = null
+            }
             if (receiverRegistered) {
                 try {
                     appCtx.unregisterReceiver(systemReceiver)
@@ -632,7 +749,7 @@ object NearbyPairingManager {
         }
         val isOsConnected = (matchedBondedAudio != null && MoondropProtocolClient.isDeviceConnectedAtOs(matchedBondedAudio)) ||
             (isBonded && MoondropProtocolClient.isDeviceConnectedAtOs(device))
-        val nowMs = System.currentTimeMillis()
+        val nowMs = SystemClock.elapsedRealtime()
 
         val decision = tracker.recordSighting(
             macAddress = mac,
@@ -665,6 +782,7 @@ object NearbyPairingManager {
                 if (_state.value != null) return
                 _state.value = uiState
                 stopBleScanLocked()
+                scheduleDetectedTtlLocked(context, mac)
             }
             MoondropStateStore.log(
                 "Nearby Moondrop detected: ${if (BuildConfig.DEBUG) rawName else decision.displayModel} (${result.rssi} dBm)",
@@ -676,7 +794,10 @@ object NearbyPairingManager {
             mainHandler.post {
                 val launched = BluetoothConnectionReceiver.launchNearbyPopupIfAllowed(context)
                 if (!launched) {
-                    dismissCurrent(context, applyCooldown = false)
+                    val cur = _state.value
+                    if (cur != null && cur.bleMacAddress == mac && cur.phase == NearbyPairingPhase.DETECTED) {
+                        dismissCurrent(context, applyCooldown = false)
+                    }
                 }
             }
         }
@@ -820,7 +941,9 @@ object NearbyPairingManager {
     ) {
         synchronized(stateLock) {
             classicLookupTargetName = targetName
+            classicLookupBleMac = fallbackBleDevice.address
             classicLookupFallbackDevice = fallbackBleDevice
+            pendingNonOuiClassicCandidate = null
             if (!classicDiscoveryReceiverRegistered) {
                 val foundFilter = IntentFilter().apply {
                     addAction(BluetoothDevice.ACTION_FOUND)
@@ -838,14 +961,20 @@ object NearbyPairingManager {
             }
             classicLookupTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
             val timeout = Runnable {
-                val fallback = synchronized(stateLock) {
+                val (pendingCandidate, fallback) = synchronized(stateLock) {
+                    val pc = pendingNonOuiClassicCandidate
                     val fb = classicLookupFallbackDevice
                     stopClassicLookupLocked(context)
-                    fb
+                    pc to fb
                 }
-                if (fallback != null && _state.value?.phase == NearbyPairingPhase.PAIRING) {
-                    MoondropStateStore.log("Classic lookup timed out; bonding via detected BLE device")
-                    initiateBond(context, fallback)
+                val chosen = pendingCandidate ?: fallback
+                if (chosen != null && _state.value?.phase == NearbyPairingPhase.PAIRING) {
+                    if (pendingCandidate != null) {
+                        commitClassicCandidate(context, pendingCandidate)
+                    } else {
+                        MoondropStateStore.log("Classic lookup timed out; bonding via detected BLE device")
+                        initiateBond(context, chosen)
+                    }
                 }
             }
             classicLookupTimeoutRunnable = timeout
@@ -861,6 +990,30 @@ object NearbyPairingManager {
             synchronized(stateLock) { stopClassicLookupLocked(context) }
             initiateBond(context, fallbackBleDevice)
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun commitClassicCandidate(context: Context, found: BluetoothDevice) {
+        val foundType = try {
+            found.type
+        } catch (_: SecurityException) {
+            BluetoothDevice.DEVICE_TYPE_UNKNOWN
+        }
+        val foundName = try {
+            found.name?.trim()
+        } catch (_: SecurityException) {
+            null
+        }
+        MoondropStateStore.log(
+            "Resolved Classic BR/EDR audio device: ${if (BuildConfig.DEBUG) "${found.address} ($foundName)" else "audio headset"}",
+        )
+        _state.update {
+            it?.copy(
+                macAddress = found.address ?: it.macAddress,
+                deviceType = foundType,
+            )
+        }
+        initiateBond(context, found)
     }
 
     @SuppressLint("MissingPermission")
@@ -888,20 +1041,43 @@ object NearbyPairingManager {
         }
         if (!NearbySightingTracker.isClassicAudioCandidate(foundName, targetName, foundType, foundMajor)) return
 
+        val bleMac = classicLookupBleMac
+        val ouiMatched = NearbySightingTracker.sharesOuiPrefix(found.address, bleMac)
+
+        if (ouiMatched) {
+            synchronized(stateLock) {
+                if (classicLookupTargetName == null) return
+                stopClassicLookupLocked(context)
+            }
+            commitClassicCandidate(context, found)
+            return
+        }
+
+        // Non-OUI name match: buffer briefly (1.5s) so an OUI-correlated Classic MAC from the same
+        // earbud chipset wins the race against any unrelated nearby device advertising the same name.
         synchronized(stateLock) {
             if (classicLookupTargetName == null) return
-            stopClassicLookupLocked(context)
+            if (pendingNonOuiClassicCandidate == null) {
+                pendingNonOuiClassicCandidate = found
+                classicNonOuiCommitRunnable?.let { mainHandler.removeCallbacks(it) }
+                val commit = Runnable {
+                    val chosen = synchronized(stateLock) {
+                        val c = pendingNonOuiClassicCandidate
+                        if (classicLookupTargetName != null && c != null) {
+                            stopClassicLookupLocked(context)
+                            c
+                        } else {
+                            null
+                        }
+                    }
+                    if (chosen != null && _state.value?.phase == NearbyPairingPhase.PAIRING) {
+                        commitClassicCandidate(context, chosen)
+                    }
+                }
+                classicNonOuiCommitRunnable = commit
+                mainHandler.postDelayed(commit, CLASSIC_NON_OUI_GRACE_MS)
+            }
         }
-        MoondropStateStore.log(
-            "Resolved Classic BR/EDR audio device: ${if (BuildConfig.DEBUG) "${found.address} ($foundName)" else "audio headset"}",
-        )
-        _state.update {
-            it?.copy(
-                macAddress = found.address ?: it.macAddress,
-                deviceType = foundType,
-            )
-        }
-        initiateBond(context, found)
     }
 
     @SuppressLint("MissingPermission")
@@ -969,6 +1145,7 @@ object NearbyPairingManager {
             }
 
             BluetoothDevice.BOND_BONDED -> {
+                lastBondCompletedMs = SystemClock.elapsedRealtime()
                 MoondropStateStore.log("Nearby device bonded: ${if (BuildConfig.DEBUG) devName ?: current.displayModel else current.displayModel}")
                 _state.update {
                     it?.copy(
@@ -988,11 +1165,15 @@ object NearbyPairingManager {
                         cancelPendingTimersLocked()
                         stopClassicLookupLocked(context)
                     }
-                    _state.update {
-                        it?.copy(
-                            phase = NearbyPairingPhase.FAILED,
-                            failureIsCanceled = true,
-                        )
+                    if (!isPopupVisible) {
+                        dismissCurrent(context, applyCooldown = true)
+                    } else {
+                        _state.update {
+                            it?.copy(
+                                phase = NearbyPairingPhase.FAILED,
+                                failureIsCanceled = true,
+                            )
+                        }
                     }
                 }
             }
@@ -1053,7 +1234,7 @@ object NearbyPairingManager {
         val sameModel = current != null && !deviceName.isNullOrBlank() && (
             deviceName.trim().equals(current.deviceName, ignoreCase = true) ||
                 DeviceProfiles.resolveBt(deviceName).let { p ->
-                    p.keyword != "DEFAULT" && p.keyword == DeviceProfiles.resolveBt(current.deviceName).keyword
+                    p !== DeviceProfiles.DEFAULT && p === DeviceProfiles.resolveBt(current.deviceName)
                 }
             )
         val matchedNearby = current != null && !current.isSimulated && (
@@ -1064,22 +1245,25 @@ object NearbyPairingManager {
                 current.phase == NearbyPairingPhase.CONNECTING ||
                 current.phase == NearbyPairingPhase.PAIRING
             )
+        var ownsVisiblePopupTransition = false
         if (matchedNearby) {
+            val popupShowing = isPopupVisible
             val storeNow = MoondropStateStore.state.value
             val storeReady = storeNow.isConnected &&
                 (macAddress.isNullOrBlank() || storeNow.macAddress.equals(macAddress, ignoreCase = true))
-            if (storeReady) {
+            if (storeReady || !popupShowing) {
                 synchronized(stateLock) {
                     cancelPendingTimersLocked()
                     stopClassicLookupLocked(context)
                     _state.value = null
                 }
                 if (!macAddress.isNullOrBlank()) {
-                    tracker.clearCooldown(macAddress)
+                    tracker.clearCooldown(macAddress, current.deviceName)
                 }
                 if (!current.bleMacAddress.equals(macAddress, ignoreCase = true)) {
-                    tracker.clearCooldown(current.bleMacAddress)
+                    tracker.clearCooldown(current.bleMacAddress, current.deviceName)
                 }
+                ownsVisiblePopupTransition = popupShowing
             } else {
                 _state.update {
                     it?.copy(
@@ -1089,10 +1273,11 @@ object NearbyPairingManager {
                         failureIsCanceled = false,
                     )
                 }
+                ownsVisiblePopupTransition = true
             }
         }
         refreshScanningState(context)
-        return matchedNearby
+        return ownsVisiblePopupTransition
     }
 
     fun onMoondropDeviceDisconnected(context: Context) {
@@ -1107,11 +1292,18 @@ object NearbyPairingManager {
             _state.value = null
             prev
         }
-        if (applyCooldown && current != null && !current.isSimulated) {
-            val nowMs = System.currentTimeMillis()
-            tracker.markDismissed(current.bleMacAddress, nowMs)
-            if (!current.macAddress.equals(current.bleMacAddress, ignoreCase = true)) {
-                tracker.markDismissed(current.macAddress, nowMs)
+        if (current != null && !current.isSimulated) {
+            if (applyCooldown) {
+                val nowMs = SystemClock.elapsedRealtime()
+                tracker.markDismissed(current.bleMacAddress, nowMs, current.deviceName)
+                if (!current.macAddress.equals(current.bleMacAddress, ignoreCase = true)) {
+                    tracker.markDismissed(current.macAddress, nowMs, current.deviceName)
+                }
+            } else {
+                tracker.clearCooldown(current.bleMacAddress, current.deviceName)
+                if (!current.macAddress.equals(current.bleMacAddress, ignoreCase = true)) {
+                    tracker.clearCooldown(current.macAddress, current.deviceName)
+                }
             }
         }
         refreshScanningState(context)
@@ -1172,6 +1364,20 @@ object NearbyPairingManager {
         mainHandler.postDelayed(stepToConnecting, 1000L)
     }
 
+    private fun scheduleDetectedTtlLocked(context: Context, bleMac: String) {
+        detectedTtlRunnable?.let { mainHandler.removeCallbacks(it) }
+        val ttl = Runnable {
+            val cur = _state.value
+            if (!isPopupVisible && cur != null && !cur.isSimulated &&
+                cur.bleMacAddress == bleMac && cur.phase == NearbyPairingPhase.DETECTED
+            ) {
+                dismissCurrent(context, applyCooldown = true)
+            }
+        }
+        detectedTtlRunnable = ttl
+        mainHandler.postDelayed(ttl, DETECTED_UNOPENED_TTL_MS)
+    }
+
     private fun schedulePairingTimeout(context: Context) {
         synchronized(stateLock) {
             pairingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1179,7 +1385,11 @@ object NearbyPairingManager {
                 val cur = _state.value ?: return@Runnable
                 if (cur.phase == NearbyPairingPhase.PAIRING || cur.phase == NearbyPairingPhase.CONNECTING) {
                     synchronized(stateLock) { stopClassicLookupLocked(context) }
-                    _state.update { it?.copy(phase = NearbyPairingPhase.FAILED, failureIsCanceled = false) }
+                    if (!isPopupVisible) {
+                        dismissCurrent(context, applyCooldown = true)
+                    } else {
+                        _state.update { it?.copy(phase = NearbyPairingPhase.FAILED, failureIsCanceled = false) }
+                    }
                 }
             }
             pairingTimeoutRunnable = timeout
@@ -1192,6 +1402,10 @@ object NearbyPairingManager {
         pairingTimeoutRunnable = null
         classicLookupTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         classicLookupTimeoutRunnable = null
+        classicNonOuiCommitRunnable?.let { mainHandler.removeCallbacks(it) }
+        classicNonOuiCommitRunnable = null
+        detectedTtlRunnable?.let { mainHandler.removeCallbacks(it) }
+        detectedTtlRunnable = null
         simStepRunnable?.let { mainHandler.removeCallbacks(it) }
         simStepRunnable = null
     }
@@ -1200,9 +1414,13 @@ object NearbyPairingManager {
     private fun stopClassicLookupLocked(context: Context) {
         classicLookupTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         classicLookupTimeoutRunnable = null
+        classicNonOuiCommitRunnable?.let { mainHandler.removeCallbacks(it) }
+        classicNonOuiCommitRunnable = null
         val wasActive = classicLookupTargetName != null
         classicLookupTargetName = null
+        classicLookupBleMac = null
         classicLookupFallbackDevice = null
+        pendingNonOuiClassicCandidate = null
         if (classicDiscoveryReceiverRegistered) {
             try {
                 context.applicationContext.unregisterReceiver(classicDiscoveryReceiver)

@@ -694,7 +694,9 @@ private fun MoonPairApp(
                 hasOverlayPermission = Settings.canDrawOverlays(context)
                 isBackgroundRestricted = checkBackgroundRestricted()
                 if (granted) {
-                    if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                    val curSettings = AppPreferences.settings.value
+                    if (curSettings.onboardingCompleted &&
+                        curSettings.backgroundMonitorEnabled &&
                         !MoondropStateStore.state.value.isMonitoring
                     ) {
                         BluetoothMonitorService.start(context)

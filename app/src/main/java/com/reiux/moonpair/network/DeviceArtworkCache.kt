@@ -1356,7 +1356,10 @@ object DeviceArtworkCache {
                 bmp
             } catch (t: Throwable) {
                 if (BuildConfig.DEBUG) {
-                    Log.w(TAG, "Side artwork fetch failed for '$deviceName' (left=$isLeft): ${t.message}")
+                    Log.w(
+                        TAG,
+                        "Side artwork fetch failed for '${if (com.reiux.moonpair.BuildConfig.DEBUG) deviceName else "device"}' (left=$isLeft): ${t.message}",
+                    )
                 }
                 null
             }
@@ -1478,7 +1481,10 @@ object DeviceArtworkCache {
                 trimmed
             } catch (t: Throwable) {
                 if (BuildConfig.DEBUG) {
-                    Log.w(TAG, "Case artwork fetch failed for '$deviceName': ${t.message}")
+                    Log.w(
+                        TAG,
+                        "Case artwork fetch failed for '${if (com.reiux.moonpair.BuildConfig.DEBUG) deviceName else "device"}': ${t.message}",
+                    )
                 }
                 null
             }
@@ -1564,7 +1570,10 @@ object DeviceArtworkCache {
                 trimmedBmp
             } catch (t: Throwable) {
                 if (BuildConfig.DEBUG) {
-                    Log.w(TAG, "Artwork fetch failed for '$deviceName': ${t.message}")
+                    Log.w(
+                        TAG,
+                        "Artwork fetch failed for '${if (com.reiux.moonpair.BuildConfig.DEBUG) deviceName else "device"}': ${t.message}",
+                    )
                 }
                 null
             }

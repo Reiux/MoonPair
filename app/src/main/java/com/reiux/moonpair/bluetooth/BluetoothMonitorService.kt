@@ -651,6 +651,15 @@ class BluetoothMonitorService : Service() {
                 popupIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            val deleteIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_DISMISS_NEARBY
+            }
+            val deletePending = PendingIntent.getBroadcast(
+                context,
+                3,
+                deleteIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val body = lctx.getString(
                 if (isAlreadyBonded) R.string.nearby_status_ready_to_connect else R.string.nearby_status_ready_to_pair,
             )
@@ -662,6 +671,7 @@ class BluetoothMonitorService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pending)
+                .setDeleteIntent(deletePending)
             if (prefs.hideOnLockScreen) {
                 builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
             } else {
