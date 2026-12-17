@@ -1,0 +1,71 @@
+name: USB-C DAC / DSP Report
+description: Report test results for a Moondrop USB-C DAC, amp, or DSP cable/IEM
+title: "[USB DAC]: "
+labels: ["device-support", "usb-dac"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing MoonPair on your USB-C DAC or DSP cable! Fill out the details below so we can verify or improve support for your model.
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Moondrop USB-C Device Model
+      description: Exact product name (and USB product name / VID:PID if unlisted)
+      placeholder: e.g. MOONDROP Dawn Pro 2 / Echo-A / FreeDSP Pro
+    validations:
+      required: true
+
+  - type: input
+    id: firmware_version
+    attributes:
+      label: Firmware Version (Optional)
+      description: Shown below the device name when connected
+      placeholder: e.g. 1.5
+
+  - type: input
+    id: app_version
+    attributes:
+      label: MoonPair Version
+      placeholder: e.g. 1.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Phone Model & Android Version
+      placeholder: e.g. Pixel 9 / Android 16 (Stock)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: working_features
+    attributes:
+      label: Working Features (USB-C DAC / DSP)
+      description: Check everything that worked reliably on your device
+      options:
+        - label: USB device detected & permission granted cleanly
+        - label: Hardware Volume / Output Gain / Amp Mode (Class-H / Class-AB)
+        - label: DAC Digital Filters & Indicator LED
+        - label: Parametric EQ (Read / Live Preview / Apply & persists after replug)
+        - label: Reset Flat & Factory Reset (audio stays working afterward)
+        - label: Microphone Controls (Mic Gain / ENC / Mic Monitor)
+        - label: Gear Rack, Connection Popup, Notification Controls & Quick Settings Tiles
+
+  - type: textarea
+    id: issues_found
+    attributes:
+      label: Issues, Unsupported Controls, or Audio Glitches
+      description: Mention anything that didn't work or shouldn't appear for your DAC (e.g., broken audio on reset, missing filter, unsupported gain toggle)
+      placeholder: Describe any unexpected behavior or note if everything worked cleanly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics_log
+    attributes:
+      label: Protocol Diagnostics Log
+      description: Open Settings → Advanced → Protocol Diagnostics, tap Copy, and paste the log here
+      render: text
