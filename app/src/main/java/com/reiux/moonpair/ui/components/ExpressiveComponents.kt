@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -18,10 +19,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -29,7 +32,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -53,6 +59,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -91,6 +98,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -101,6 +109,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -108,6 +117,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +141,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,6 +154,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
@@ -153,11 +165,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -174,6 +194,7 @@ import com.reiux.moonpair.prefs.AppColorSpec
 import com.reiux.moonpair.prefs.AppPaletteStyle
 import com.reiux.moonpair.prefs.AppPreferences
 import com.reiux.moonpair.prefs.AppThemeStyle
+import com.reiux.moonpair.prefs.StudioAccent
 import com.reiux.moonpair.ui.theme.ColorSpecEngine
 import com.reiux.moonpair.ui.theme.DotoDisplayFamily
 import com.reiux.moonpair.ui.theme.JetBrainsMonoFamily
@@ -195,6 +216,7 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.TabRowDefaults as MiuixTabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour as MiuixTabRowWithContour
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -436,7 +458,7 @@ fun ThemedCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.clip(shape),
             shape = shape,
             color = containerColor,
             border = border,
@@ -725,14 +747,15 @@ fun ThemedPrimaryButton(
 
         AppThemeStyle.HYPEROS -> {
             val fgColor = if (enabled) tokens.accentOn else tokens.accentOn.copy(alpha = 0.65f)
+            val resolvedMinHeight = maxOf(height, 48.dp)
             MiuixButton(
                 onClick = onClick,
-                modifier = modifier.height(height),
+                modifier = modifier.heightIn(min = resolvedMinHeight),
                 enabled = enabled,
                 cornerRadius = 16.dp,
-                minHeight = height,
+                minHeight = resolvedMinHeight,
                 colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 if (icon != null) {
                     Icon(
@@ -757,19 +780,23 @@ fun ThemedPrimaryButton(
         AppThemeStyle.STUDIO -> {
             val bgColor = if (enabled) tokens.accent else tokens.accent.copy(alpha = 0.36f)
             val fgColor = if (enabled) tokens.accentOn else tokens.accentOn.copy(alpha = 0.65f)
+            val btnShape = RoundedCornerShape(12.dp)
+            val resolvedMinHeight = maxOf(height, 48.dp)
             Surface(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(12.dp),
+                shape = btnShape,
                 color = bgColor,
                 border = BorderStroke(
                     width = 0.75.dp,
                     color = tokens.accentBright.copy(alpha = if (enabled) 0.45f else 0.20f),
                 ),
-                modifier = modifier.height(height),
+                modifier = modifier
+                    .heightIn(min = resolvedMinHeight)
+                    .clip(btnShape),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -795,17 +822,21 @@ fun ThemedPrimaryButton(
         }
 
         AppThemeStyle.MONOLITH -> {
-            val bgColor = if (enabled) Color(0xFFD71921) else Color(0xFFD71921).copy(alpha = 0.36f)
-            val fgColor = if (enabled) Color.White else Color.White.copy(alpha = 0.65f)
+            val bgColor = if (enabled) tokens.accent else tokens.accent.copy(alpha = 0.36f)
+            val fgColor = if (enabled) tokens.accentOn else tokens.accentOn.copy(alpha = 0.65f)
+            val btnShape = RoundedCornerShape(10.dp)
+            val resolvedMinHeight = maxOf(height, 48.dp)
             Surface(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(10.dp),
+                shape = btnShape,
                 color = bgColor,
-                modifier = modifier.height(height),
+                modifier = modifier
+                    .heightIn(min = resolvedMinHeight)
+                    .clip(btnShape),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -883,16 +914,17 @@ fun ThemedSecondaryButton(
 
         AppThemeStyle.HYPEROS -> {
             val fgColor = if (interactive) tokens.fgPrimary else tokens.fgMuted
+            val resolvedMinHeight = maxOf(height, 48.dp)
             MiuixButton(
                 onClick = onClick,
                 modifier = modifier
-                    .height(height)
+                    .heightIn(min = resolvedMinHeight)
                     .alpha(if (enabled) 1f else 0.55f),
                 enabled = interactive,
                 cornerRadius = 16.dp,
-                minHeight = height,
+                minHeight = resolvedMinHeight,
                 colors = MiuixButtonDefaults.buttonColors(),
-                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 if (loading) {
                     ThemedSpinner(size = 16.dp)
@@ -919,18 +951,21 @@ fun ThemedSecondaryButton(
 
         AppThemeStyle.STUDIO -> {
             val fgColor = if (interactive) tokens.fgPrimary else tokens.fgMuted
+            val btnShape = RoundedCornerShape(12.dp)
+            val resolvedMinHeight = maxOf(height, 48.dp)
             Surface(
                 onClick = onClick,
                 enabled = interactive,
-                shape = RoundedCornerShape(12.dp),
+                shape = btnShape,
                 color = tokens.cardElevated,
                 border = BorderStroke(0.75.dp, tokens.border),
                 modifier = modifier
-                    .height(height)
+                    .heightIn(min = resolvedMinHeight)
+                    .clip(btnShape)
                     .alpha(if (enabled) 1f else 0.55f),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -960,18 +995,21 @@ fun ThemedSecondaryButton(
 
         AppThemeStyle.MONOLITH -> {
             val fgColor = if (interactive) tokens.fgPrimary else tokens.fgMuted
+            val btnShape = RoundedCornerShape(10.dp)
+            val resolvedMinHeight = maxOf(height, 48.dp)
             Surface(
                 onClick = onClick,
                 enabled = interactive,
-                shape = RoundedCornerShape(10.dp),
+                shape = btnShape,
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, tokens.border),
                 modifier = modifier
-                    .height(height)
+                    .heightIn(min = resolvedMinHeight)
+                    .clip(btnShape)
                     .alpha(if (enabled) 1f else 0.55f),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -1116,14 +1154,14 @@ fun ThemedSegmentedOptions(
                         selectedBackgroundColor = tokens.accent,
                         selectedContentColor = tokens.accentOn,
                     ),
-                    height = 40.dp,
+                    height = 44.dp,
                     cornerRadius = 10.dp,
                 )
             } else {
                 Surface(
                     modifier = modifier
                         .fillMaxWidth()
-                        .height(40.dp)
+                        .height(44.dp)
                         .alpha(enabledAlpha),
                     shape = miuixShape(10.dp),
                     color = tokens.track,
@@ -1136,14 +1174,15 @@ fun ThemedSegmentedOptions(
                     ) {
                         options.forEachIndexed { index, label ->
                             val selected = index == selectedIndex
+                            val pillShape = miuixShape(7.dp)
                             val pillColor by animateColorAsState(
                                 targetValue = if (selected) tokens.accent else Color.Transparent,
-                                animationSpec = tween(160),
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                 label = "hyperSegPill_$index",
                             )
                             val textColor by animateColorAsState(
                                 targetValue = if (selected) tokens.accentOn else tokens.fgSecondary,
-                                animationSpec = tween(160),
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                 label = "hyperSegText_$index",
                             )
                             Surface(
@@ -1152,11 +1191,12 @@ fun ThemedSegmentedOptions(
                                     onSelect(index)
                                 },
                                 enabled = enabled,
-                                shape = miuixShape(8.dp),
+                                shape = pillShape,
                                 color = pillColor,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight(),
+                                    .fillMaxHeight()
+                                    .clip(pillShape),
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1184,7 +1224,7 @@ fun ThemedSegmentedOptions(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(44.dp)
                     .alpha(enabledAlpha),
                 shape = RoundedCornerShape(10.dp),
                 color = tokens.track,
@@ -1198,14 +1238,15 @@ fun ThemedSegmentedOptions(
                 ) {
                     options.forEachIndexed { index, label ->
                         val selected = index == selectedIndex
+                        val pillShape = RoundedCornerShape(7.5.dp)
                         val pillColor by animateColorAsState(
                             targetValue = if (selected) tokens.accent else Color.Transparent,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "studioSegPill_$index",
                         )
                         val textColor by animateColorAsState(
                             targetValue = if (selected) tokens.accentOn else tokens.fgSecondary,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "studioSegText_$index",
                         )
                         Surface(
@@ -1214,11 +1255,12 @@ fun ThemedSegmentedOptions(
                                 onSelect(index)
                             },
                             enabled = enabled,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = pillShape,
                             color = pillColor,
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .clip(pillShape),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1245,7 +1287,7 @@ fun ThemedSegmentedOptions(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(44.dp)
                     .alpha(enabledAlpha),
                 shape = RoundedCornerShape(10.dp),
                 color = tokens.track,
@@ -1259,14 +1301,15 @@ fun ThemedSegmentedOptions(
                 ) {
                     options.forEachIndexed { index, label ->
                         val selected = index == selectedIndex
+                        val pillShape = RoundedCornerShape(7.5.dp)
                         val pillColor by animateColorAsState(
                             targetValue = if (selected) tokens.accent else Color.Transparent,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "monoSegPill_$index",
                         )
                         val textColor by animateColorAsState(
                             targetValue = if (selected) tokens.accentOn else tokens.fgSecondary,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "monoSegText_$index",
                         )
                         Surface(
@@ -1275,11 +1318,12 @@ fun ThemedSegmentedOptions(
                                 onSelect(index)
                             },
                             enabled = enabled,
-                            shape = RoundedCornerShape(7.5.dp),
+                            shape = pillShape,
                             color = pillColor,
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .clip(pillShape),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1423,8 +1467,23 @@ fun ThemedSlider(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(48.dp)
             .alpha(if (enabled) 1f else 0.45f)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(minVal, maxVal),
+                    range = minVal..maxVal,
+                    steps = steps,
+                )
+                if (enabled) {
+                    setProgress { target ->
+                        val clamped = target.coerceIn(minVal, maxVal)
+                        currentOnValueChange(clamped)
+                        currentOnValueChangeFinished?.invoke()
+                        true
+                    }
+                }
+            }
             .pointerInput(enabled, valueRange, steps, isRtl) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
@@ -1586,7 +1645,7 @@ fun ThemedSlider(
             val activeTop = cy - activeH / 2f
             if (activeW > 0.5f) {
                 drawRect(
-                    color = Color(0xFFD71921),
+                    color = tokens.accent,
                     topLeft = Offset(activeLeft, activeTop),
                     size = Size(activeW, activeH),
                 )
@@ -1610,7 +1669,7 @@ fun ThemedSlider(
             )
             val slitInset = 4.dp.toPx()
             drawLine(
-                color = Color(0xFFD71921),
+                color = tokens.accent,
                 start = Offset(thumbCenterX, thumbTop + slitInset),
                 end = Offset(thumbCenterX, thumbTop + thumbH - slitInset),
                 strokeWidth = 1.5.dp.toPx(),
@@ -1757,16 +1816,23 @@ fun ThemedSubScreenTopBar(
                         .defaultMinSize(minHeight = 48.dp)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Surface(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(10.dp),
-                        color = tokens.glass,
-                        border = BorderStroke(0.5.dp, tokens.border),
+                    val backShape = RoundedCornerShape(10.dp)
+                    Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .size(38.dp),
+                            .size(48.dp)
+                            .clip(backShape)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(backShape)
+                                .background(tokens.glass)
+                                .border(0.5.dp, tokens.border, backShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
@@ -1827,14 +1893,21 @@ fun ThemedSubScreenTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Surface(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, tokens.border),
-                        modifier = Modifier.size(38.dp),
+                    val backShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(backShape)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(backShape)
+                                .border(1.dp, tokens.border, backShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
@@ -1952,6 +2025,7 @@ fun ThemedHeroBatteryStrip(
     items: List<Triple<String, String, Int?>>,
     modifier: Modifier = Modifier,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    chargingBadges: Set<String> = emptySet(),
 ) {
     if (items.isEmpty()) return
     val style = MoondropDesign.style
@@ -2053,8 +2127,9 @@ fun ThemedHeroBatteryStrip(
                 ThemedBatteryIcon(percent = percent)
 
                 val isSideOffline = percent == null && (badgeLetter == "L" || badgeLetter == "R" || badgeLetter == "C")
+                val bolt = if (percent != null && badgeLetter in chargingBadges) "⚡" else ""
                 Text(
-                    text = percent?.let { "$it%" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--",
+                    text = percent?.let { "$it%$bolt" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--",
                     style = when (style) {
                         AppThemeStyle.EXPRESSIVE -> MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold,
@@ -2316,8 +2391,8 @@ fun ThemedHomeEqPreview(
                     strokeWidth = hairlineWidth,
                 )
 
-                val curveStart = Color(0xFF5DAAFF)
-                val curveEnd = Color(0xFF3482FF)
+                val curveStart = tokens.eqCurveStart
+                val curveEnd = tokens.eqCurveEnd
 
                 // Soft electric-blue glow fill
                 drawPath(
@@ -2438,22 +2513,23 @@ fun ConnectionStatusPill(
         }
 
         AppThemeStyle.HYPEROS -> {
+            val connectedInk = if (tokens.isDark) tokens.batteryGood else Color(0xFF157A34)
             val containerColor by animateColorAsState(
                 targetValue = when {
                     isConnecting -> tokens.accentFill
-                    isConnected -> tokens.batteryGood.copy(alpha = if (tokens.isDark) 0.18f else 0.13f)
+                    isConnected -> connectedInk.copy(alpha = if (tokens.isDark) 0.18f else 0.13f)
                     else -> tokens.track
                 },
-                animationSpec = tween(180),
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "hyperPillContainer",
             )
             val contentColor by animateColorAsState(
                 targetValue = when {
                     isConnecting -> tokens.accent
-                    isConnected -> tokens.batteryGood
+                    isConnected -> connectedInk
                     else -> tokens.fgMuted
                 },
-                animationSpec = tween(180),
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "hyperPillContent",
             )
 
@@ -2524,7 +2600,8 @@ fun ConnectionStatusPill(
         }
 
         AppThemeStyle.MONOLITH -> {
-            val pulseAlpha = if (isConnected && !isConnecting) {
+            val reducedMotion = LocalReducedMotion.current
+            val pulseAlpha = if (isConnected && !isConnecting && !reducedMotion) {
                 val transition = rememberInfiniteTransition(label = "monolithStatusPulse")
                 val animated by transition.animateFloat(
                     initialValue = 1.0f,
@@ -3111,19 +3188,17 @@ fun BatteryStatCard(
     percent: Int?,
     useTertiaryAccent: Boolean = false,
     compact: Boolean = false,
+    isCharging: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
     val isSideOffline = percent == null && (badgeLetter == "L" || badgeLetter == "R" || badgeLetter == "C")
-    val valueText = percent?.let { "$it%" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--"
+    val bolt = if (isCharging && percent != null) "⚡" else ""
+    val valueText = percent?.let { "$it%$bolt" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--"
     val progress by animateFloatAsState(
         targetValue = ((percent ?: 0).coerceIn(0, 100)) / 100f,
-        animationSpec = if (style == AppThemeStyle.EXPRESSIVE) {
-            MaterialTheme.motionScheme.defaultSpatialSpec()
-        } else {
-            spring(dampingRatio = 0.85f, stiffness = 420f)
-        },
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "batteryProgress_$label",
     )
 
@@ -3728,6 +3803,8 @@ fun HyperOsBatteryCard(
     overallBattery: Int?,
     isSingleBattery: Boolean,
     showCase: Boolean = caseBattery != null,
+    leftCharging: Boolean = false,
+    rightCharging: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MoondropDesign.tokens
@@ -3741,7 +3818,7 @@ fun HyperOsBatteryCard(
 
     MiuixCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
+        cornerRadius = tokens.cardRadius,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = MiuixCardDefaults.defaultColors(color = tokens.card),
     ) {
@@ -3749,7 +3826,7 @@ fun HyperOsBatteryCard(
             val pct = overallBattery ?: leftBattery ?: rightBattery
             val progress by animateFloatAsState(
                 targetValue = ((pct ?: 0).coerceIn(0, 100)) / 100f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                 label = "hyperSingleBatteryProgress",
             )
             Column(
@@ -3806,17 +3883,17 @@ fun HyperOsBatteryCard(
             val rightLabel = stringResource(R.string.device_right)
             val caseLabel = stringResource(R.string.device_case)
             val columns = buildList {
-                add(leftLabel to leftBattery)
-                add(rightLabel to rightBattery)
+                add(Triple(leftLabel, leftBattery, leftCharging))
+                add(Triple(rightLabel, rightBattery, rightCharging))
                 if (showCase || caseBattery != null) {
-                    add(caseLabel to caseBattery)
+                    add(Triple(caseLabel, caseBattery, false))
                 }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                columns.forEachIndexed { index, (label, pct) ->
+                columns.forEachIndexed { index, (label, pct, charging) ->
                     if (index > 0) {
                         Box(
                             modifier = Modifier
@@ -3827,7 +3904,7 @@ fun HyperOsBatteryCard(
                     }
                     val colProgress by animateFloatAsState(
                         targetValue = ((pct ?: 0).coerceIn(0, 100)) / 100f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         label = "hyperBatteryCol_$index",
                     )
                     Column(
@@ -3853,8 +3930,9 @@ fun HyperOsBatteryCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val isSideOffline = pct == null
+                        val bolt = if (charging && pct != null) "⚡" else ""
                         Text(
-                            text = pct?.let { "$it%" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--",
+                            text = pct?.let { "$it%$bolt" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontSize = if (isSideOffline) 16.sp else 20.sp,
                                 fontWeight = if (isSideOffline) FontWeight.Medium else FontWeight.Bold,
@@ -3950,19 +4028,25 @@ private fun SlidingAncTrack(
     val selectedIdxUpdated by rememberUpdatedState(safeSelected)
     val onSelectUpdated by rememberUpdatedState(onSelect)
 
+    val reducedMotion = LocalReducedMotion.current
     val slidePos = remember { Animatable(safeSelected.toFloat()) }
-    LaunchedEffect(safeSelected, count) {
+    LaunchedEffect(safeSelected, count, reducedMotion) {
         if (!isDragging) {
-            slidePos.animateTo(
-                targetValue = safeSelected.toFloat().coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat()),
-                animationSpec = spring(dampingRatio = 0.76f, stiffness = 520f),
-            )
+            val target = safeSelected.toFloat().coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+            if (reducedMotion) {
+                slidePos.snapTo(target)
+            } else {
+                slidePos.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 520f),
+                )
+            }
             lastHapticIdx = safeSelected
         }
     }
 
     val pillPressScale by animateFloatAsState(
-        targetValue = if (isDragging) 0.96f else 1f,
+        targetValue = if (isDragging && !reducedMotion) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
         label = "ancPillPressScale",
     )
@@ -3970,7 +4054,11 @@ private fun SlidingAncTrack(
     val padPx = with(density) { innerPadding.toPx() }
     val innerWidthPx = (trackWidthPx - padPx * 2f).coerceAtLeast(0f)
     val slotWidthPx = if (count > 0) innerWidthPx / count else 0f
-    val activePreviewIdx = slidePos.value.fastRoundToInt().fastCoerceIn(0, (count - 1).coerceAtLeast(0))
+    val activePreviewIdx by remember(count) {
+        derivedStateOf {
+            slidePos.value.fastRoundToInt().fastCoerceIn(0, (count - 1).coerceAtLeast(0))
+        }
+    }
 
     fun indexForX(x: Float): Int {
         if (slotWidthPx <= 0f) return selectedIdxUpdated
@@ -4134,6 +4222,11 @@ private fun SlidingAncTrack(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 32.dp)
+                        .semantics {
+                            role = Role.Tab
+                            selected = isHighlighted
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -4279,15 +4372,15 @@ fun AncModeSelector(
                 modes = modes,
                 selectedIndex = selectedIndex,
                 onSelect = onSelect,
-                trackColor = if (tokens.isDark) Color(0xFF141416) else Color(0xFFF0F0F2),
+                trackColor = tokens.track,
                 trackShape = miuixShape(14.dp),
                 trackBorder = null,
                 trackHeight = 52.dp,
                 innerPadding = 4.dp,
                 pillColor = if (tokens.isDark) tokens.accent else Color.White,
-                pillShape = miuixShape(11.dp),
+                pillShape = miuixShape(10.dp),
                 pillElevation = if (tokens.isDark) 0.dp else 2.dp,
-                activeIconColor = if (tokens.isDark) Color.White else tokens.accent,
+                activeIconColor = if (tokens.isDark) tokens.accentOn else tokens.accent,
                 inactiveIconColor = tokens.fgSecondary,
                 activeLabelColor = if (tokens.isDark) tokens.fgPrimary else tokens.accent,
                 inactiveLabelColor = tokens.fgMuted,
@@ -4332,10 +4425,10 @@ fun AncModeSelector(
                 trackBorder = BorderStroke(1.dp, tokens.border),
                 trackHeight = 50.dp,
                 innerPadding = 3.dp,
-                pillColor = Color(0xFFD71921),
+                pillColor = tokens.accent,
                 pillShape = RoundedCornerShape(9.dp),
                 pillElevation = 0.dp,
-                activeIconColor = Color.White,
+                activeIconColor = tokens.accentOn,
                 inactiveIconColor = tokens.fgSecondary,
                 activeLabelColor = tokens.fgPrimary,
                 inactiveLabelColor = tokens.fgMuted,
@@ -4444,14 +4537,14 @@ fun GainLevelSelector(
                         selectedBackgroundColor = tokens.accent,
                         selectedContentColor = tokens.accentOn,
                     ),
-                    height = 44.dp,
+                    height = 48.dp,
                     cornerRadius = 12.dp,
                 )
             } else {
                 MiuixCard(
                     modifier = modifier
                         .fillMaxWidth()
-                        .height(44.dp),
+                        .height(48.dp),
                     cornerRadius = 12.dp,
                     insideMargin = PaddingValues(3.dp),
                     colors = MiuixCardDefaults.defaultColors(color = tokens.track),
@@ -4518,7 +4611,7 @@ fun GainLevelSelector(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(44.dp),
+                    .height(48.dp),
                 shape = RoundedCornerShape(12.dp),
                 color = tokens.track,
                 border = BorderStroke(0.75.dp, tokens.border),
@@ -4531,14 +4624,15 @@ fun GainLevelSelector(
                 ) {
                     visibleLevels.forEach { level ->
                         val isSelected = level == selected
+                        val pillShape = RoundedCornerShape(9.dp)
                         val pillColor by animateColorAsState(
                             targetValue = if (isSelected) tokens.accent else Color.Transparent,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "studioGainPill_${level.name}",
                         )
                         val contentColor by animateColorAsState(
                             targetValue = if (isSelected) tokens.accentOn else tokens.fgSecondary,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "studioGainFg_${level.name}",
                         )
                         Surface(
@@ -4546,11 +4640,12 @@ fun GainLevelSelector(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelect(level)
                             },
-                            shape = RoundedCornerShape(9.dp),
+                            shape = pillShape,
                             color = pillColor,
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .clip(pillShape),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -4585,7 +4680,7 @@ fun GainLevelSelector(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(44.dp),
+                    .height(48.dp),
                 shape = RoundedCornerShape(10.dp),
                 color = tokens.track,
                 border = BorderStroke(1.dp, tokens.border),
@@ -4598,14 +4693,15 @@ fun GainLevelSelector(
                 ) {
                     visibleLevels.forEach { level ->
                         val isSelected = level == selected
+                        val pillShape = RoundedCornerShape(7.dp)
                         val pillColor by animateColorAsState(
                             targetValue = if (isSelected) tokens.accent else Color.Transparent,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "monoGainPill_${level.name}",
                         )
                         val contentColor by animateColorAsState(
                             targetValue = if (isSelected) tokens.accentOn else tokens.fgSecondary,
-                            animationSpec = tween(160),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "monoGainFg_${level.name}",
                         )
                         Surface(
@@ -4613,11 +4709,12 @@ fun GainLevelSelector(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelect(level)
                             },
-                            shape = RoundedCornerShape(7.dp),
+                            shape = pillShape,
                             color = pillColor,
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .clip(pillShape),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -4758,13 +4855,18 @@ fun ExpressiveSwitch(
                                 ),
                         )
                     }
+                    val studioThumbColor by animateColorAsState(
+                        targetValue = if (checked && tokens.isDark) tokens.accentOn else Color.White,
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "studioSwThumbColor",
+                    )
                     Surface(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .offset(x = thumbCenterX - (thumbSize / 2))
+                            .offset { IntOffset((thumbCenterX - (thumbSize / 2)).roundToPx(), 0) }
                             .size(thumbSize),
                         shape = CircleShape,
-                        color = Color.White,
+                        color = studioThumbColor,
                         shadowElevation = 2.dp,
                     ) {}
                 }
@@ -4793,8 +4895,8 @@ fun ExpressiveSwitch(
                 label = "monoSwThumbX",
             )
             val thumbColor by animateColorAsState(
-                targetValue = if (checked) Color.White else tokens.fgPrimary,
-                animationSpec = tween(160),
+                targetValue = if (checked) tokens.accentOn else tokens.fgPrimary,
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "monoSwThumbColor",
             )
 
@@ -4825,7 +4927,7 @@ fun ExpressiveSwitch(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .offset(x = thumbCenterX - (thumbSize / 2))
+                                .offset { IntOffset((thumbCenterX - (thumbSize / 2)).roundToPx(), 0) }
                                 .size(thumbSize)
                                 .clip(CircleShape)
                                 .background(thumbColor),
@@ -4857,23 +4959,25 @@ fun ColorSwatchGrid(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val columns = (maxWidth / 64.dp).toInt().coerceIn(4, 6)
         val isNarrowSwatch = maxWidth < 280.dp
-        val swatchOuterSize = if (isNarrowSwatch) 46.dp else 54.dp
+        val swatchOuterSize = if (isNarrowSwatch) 48.dp else 54.dp
         val swatchInnerSize = if (isNarrowSwatch) 34.dp else 40.dp
         val swatchCenterSize = if (isNarrowSwatch) 18.dp else 20.dp
-        val swatchSpacing = if (isNarrowSwatch) 6.dp else 10.dp
+        val swatchSpacing = if (isNarrowSwatch) 8.dp else 10.dp
         val rows = remember(columns) { PRESET_SEED_COLORS.chunked(columns) }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(swatchSpacing),
         ) {
-            rows.forEach { rowPresets ->
+            rows.forEachIndexed { rowIdx, rowPresets ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(swatchSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    rowPresets.forEach { preset ->
+                    rowPresets.forEachIndexed { colIdx, preset ->
+                        val swatchIndex = rowIdx * columns + colIdx + 1
+                        val swatchCd = stringResource(R.string.cd_select_color_swatch, swatchIndex)
                         val seedArgb = preset.color.toArgb()
                         val isSelected = seedArgb == selectedSeedArgb
                         val previewScheme = remember(preset.color, paletteStyle, colorSpec) {
@@ -4894,7 +4998,14 @@ fun ColorSwatchGrid(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectSeedArgb(seedArgb)
                                 },
-                                modifier = Modifier.size(swatchOuterSize),
+                                modifier = Modifier
+                                    .size(swatchOuterSize)
+                                    .clip(outerShape)
+                                    .semantics {
+                                        contentDescription = swatchCd
+                                        role = Role.RadioButton
+                                        selected = isSelected
+                                    },
                                 shape = outerShape,
                                 color = previewScheme.primary.copy(
                                     alpha = if (isSelected) 0.34f else 0.20f,
@@ -4981,7 +5092,7 @@ fun ExpressiveSearchBar(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .heightIn(min = 56.dp),
     ) {
         TextField(
             value = query,
@@ -5006,9 +5117,9 @@ fun ExpressiveSearchBar(
             trailingIcon = {
                 AnimatedVisibility(
                     visible = query.isNotEmpty(),
-                    enter = scaleIn(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                    enter = scaleIn(initialScale = 0.9f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
                         fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = scaleOut(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                    exit = scaleOut(targetScale = 0.9f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
                         fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
                     IconButton(
@@ -5037,7 +5148,403 @@ fun ExpressiveSearchBar(
                 disabledIndicatorColor = Color.Transparent,
                 cursorColor = MaterialTheme.colorScheme.primary,
             ),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * 4-theme native selectable chip with strict `.clip(shape)` so press and hold highlights
+ * always match the exact rounded corners or squircle (never sharp rectangular overflow).
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ThemedSelectableChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+) {
+    val style = MoondropDesign.style
+    val tokens = MoondropDesign.tokens
+    val reducedMotion = LocalReducedMotion.current
+    val motion = MaterialTheme.motionScheme
+    val haptics = LocalHapticFeedback.current
+    val isMonolith = style == AppThemeStyle.MONOLITH
+    var lastLeadingIcon by remember { mutableStateOf(leadingIcon) }
+    if (leadingIcon != null) lastLeadingIcon = leadingIcon
+
+    if (style == AppThemeStyle.EXPRESSIVE) {
+        val expressiveShapes = if (reducedMotion) {
+            ToggleButtonShapes(
+                shape = CircleShape,
+                pressedShape = CircleShape,
+                checkedShape = CircleShape,
+            )
+        } else {
+            ToggleButtonDefaults.shapes()
+        }
+        ToggleButton(
+            checked = selected,
+            enabled = enabled,
+            onCheckedChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+            shapes = expressiveShapes,
+            colors = ToggleButtonDefaults.toggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            modifier = modifier.defaultMinSize(minHeight = 40.dp),
+        ) {
+            AnimatedVisibility(
+                visible = leadingIcon != null,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(140))
+                } else {
+                    fadeIn(motion.fastEffectsSpec()) +
+                        scaleIn(initialScale = 0.85f, animationSpec = motion.fastSpatialSpec()) +
+                        expandHorizontally(animationSpec = motion.fastSpatialSpec(), expandFrom = Alignment.Start)
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(110))
+                } else {
+                    fadeOut(motion.fastEffectsSpec()) +
+                        scaleOut(targetScale = 0.85f, animationSpec = motion.fastSpatialSpec()) +
+                        shrinkHorizontally(animationSpec = motion.fastSpatialSpec(), shrinkTowards = Alignment.Start)
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    lastLeadingIcon?.let { icon ->
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                }
+            }
+            Text(
+                text = label,
+                style = if (selected) {
+                    MaterialTheme.typography.labelLargeEmphasized
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    val chipShape = when (style) {
+        AppThemeStyle.HYPEROS -> miuixShape(10.dp)
+        AppThemeStyle.STUDIO -> RoundedCornerShape(8.dp)
+        AppThemeStyle.MONOLITH -> RoundedCornerShape(4.dp)
+        AppThemeStyle.EXPRESSIVE -> CircleShape
+    }
+    val targetBg = when {
+        selected && style == AppThemeStyle.MONOLITH -> tokens.accent
+        selected -> tokens.accentFill
+        else -> tokens.track
+    }
+    val targetFg = when {
+        selected && style == AppThemeStyle.MONOLITH -> tokens.accentOn
+        selected && style == AppThemeStyle.STUDIO && !tokens.isDark -> MaterialTheme.colorScheme.onPrimaryContainer
+        selected -> tokens.accent
+        else -> tokens.fgSecondary
+    }
+    val targetBorderColor = when (style) {
+        AppThemeStyle.HYPEROS, AppThemeStyle.EXPRESSIVE -> Color.Transparent
+        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> if (selected) tokens.accent else tokens.border
+    }
+    val colorSpec = tween<Color>(durationMillis = 160, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))
+    val bg by animateColorAsState(targetValue = targetBg, animationSpec = colorSpec, label = "chipBg")
+    val fg by animateColorAsState(targetValue = targetFg, animationSpec = colorSpec, label = "chipFg")
+    val borderColor by animateColorAsState(targetValue = targetBorderColor, animationSpec = colorSpec, label = "chipBorder")
+    val border = when (style) {
+        AppThemeStyle.HYPEROS, AppThemeStyle.EXPRESSIVE -> null
+        AppThemeStyle.STUDIO -> BorderStroke(0.5.dp, borderColor)
+        AppThemeStyle.MONOLITH -> BorderStroke(1.dp, borderColor)
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reducedMotion) 0.96f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+        label = "chipPressScale",
+    )
+
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = chipShape,
+        color = bg,
+        border = border,
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .heightIn(min = 40.dp)
+            .clip(chipShape)
+            .alpha(if (enabled) 1f else 0.45f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            AnimatedVisibility(
+                visible = leadingIcon != null,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(140))
+                } else {
+                    fadeIn(motion.fastEffectsSpec()) +
+                        scaleIn(initialScale = 0.85f, animationSpec = motion.fastSpatialSpec()) +
+                        expandHorizontally(animationSpec = motion.fastSpatialSpec(), expandFrom = Alignment.Start)
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(110))
+                } else {
+                    fadeOut(motion.fastEffectsSpec()) +
+                        scaleOut(targetScale = 0.85f, animationSpec = motion.fastSpatialSpec()) +
+                        shrinkHorizontally(animationSpec = motion.fastSpatialSpec(), shrinkTowards = Alignment.Start)
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    lastLeadingIcon?.let { icon ->
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = fg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                    }
+                }
+            }
+            Text(
+                text = if (isMonolith) label.uppercase() else label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = if (isMonolith || style == AppThemeStyle.STUDIO) tokens.monoFont else MaterialTheme.typography.labelMedium.fontFamily,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 4-theme native text input:
+ * - EXPRESSIVE: Material 3 OutlinedTextField
+ * - HYPEROS: Native MiuixTextField with explicit foreground text style
+ * - STUDIO / MONOLITH: Crisp bordered container with BasicTextField and theme typography
+ */
+@Composable
+fun ThemedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else 4,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val style = MoondropDesign.style
+    val tokens = MoondropDesign.tokens
+    val isMonolith = style == AppThemeStyle.MONOLITH
+
+    when (style) {
+        AppThemeStyle.EXPRESSIVE -> {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                maxLines = maxLines,
+                keyboardOptions = keyboardOptions,
+                label = label?.let { { Text(it) } },
+                placeholder = placeholder?.let { { Text(it) } },
+                modifier = modifier.fillMaxWidth(),
+            )
+        }
+
+        AppThemeStyle.HYPEROS -> {
+            MiuixTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = label ?: placeholder.orEmpty(),
+                textStyle = MiuixTheme.textStyles.main.copy(color = tokens.fgPrimary),
+                singleLine = singleLine,
+                maxLines = maxLines,
+                modifier = modifier.fillMaxWidth(),
+            )
+        }
+
+        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> {
+            val fieldShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!label.isNullOrBlank()) {
+                    Text(
+                        text = if (isMonolith) label.uppercase() else label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = if (isMonolith) tokens.monoFont else MaterialTheme.typography.labelMedium.fontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = tokens.fgSecondary,
+                    )
+                }
+                Surface(
+                    shape = fieldShape,
+                    color = tokens.track,
+                    border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.fgMuted,
+                                maxLines = maxLines,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            singleLine = singleLine,
+                            maxLines = maxLines,
+                            keyboardOptions = keyboardOptions,
+                            cursorBrush = SolidColor(tokens.accent),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = tokens.fgPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Theme-native bottom sheet drag handle with press/hold animation and zero rectangular
+ * Material 3 ripple box highlight. Uses [PointerEventPass.Initial] without consuming events
+ * so sheet swipe-to-dismiss remains 100% native.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ThemedSheetDragHandle(
+    modifier: Modifier = Modifier,
+) {
+    val style = MoondropDesign.style
+    val tokens = MoondropDesign.tokens
+    val reducedMotion = LocalReducedMotion.current
+    val motion = MaterialTheme.motionScheme
+    var isHeld by remember { mutableStateOf(false) }
+
+    val targetWidth = when (style) {
+        AppThemeStyle.EXPRESSIVE -> if (isHeld && !reducedMotion) 44.dp else 32.dp
+        AppThemeStyle.HYPEROS -> if (isHeld && !reducedMotion) 46.dp else 36.dp
+        AppThemeStyle.STUDIO -> if (isHeld && !reducedMotion) 48.dp else 36.dp
+        AppThemeStyle.MONOLITH -> if (isHeld && !reducedMotion) 44.dp else 32.dp
+    }
+    val targetHeight = when (style) {
+        AppThemeStyle.EXPRESSIVE -> if (isHeld && !reducedMotion) 5.dp else 4.dp
+        AppThemeStyle.HYPEROS -> if (isHeld && !reducedMotion) 4.5.dp else 4.dp
+        AppThemeStyle.STUDIO -> if (isHeld && !reducedMotion) 2.5.dp else 2.dp
+        AppThemeStyle.MONOLITH -> 2.dp
+    }
+    val targetColor = when (style) {
+        AppThemeStyle.EXPRESSIVE ->
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isHeld) 0.72f else 0.40f)
+        AppThemeStyle.HYPEROS ->
+            tokens.fgMuted.copy(alpha = if (isHeld) 0.60f else 0.35f)
+        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH ->
+            if (isHeld) tokens.accent else tokens.border
+    }
+
+    val width by animateDpAsState(
+        targetValue = targetWidth,
+        animationSpec = when {
+            reducedMotion -> tween(100)
+            style == AppThemeStyle.EXPRESSIVE -> motion.fastSpatialSpec()
+            style == AppThemeStyle.STUDIO -> tween(160, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            style == AppThemeStyle.MONOLITH -> tween(110, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+            else -> tween(140)
+        },
+        label = "sheetHandleW",
+    )
+    val height by animateDpAsState(
+        targetValue = targetHeight,
+        animationSpec = when {
+            reducedMotion -> tween(100)
+            style == AppThemeStyle.EXPRESSIVE -> motion.fastSpatialSpec()
+            style == AppThemeStyle.STUDIO -> tween(160, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            else -> tween(110)
+        },
+        label = "sheetHandleH",
+    )
+    val handleColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = when {
+            reducedMotion -> tween(100)
+            style == AppThemeStyle.EXPRESSIVE -> motion.fastEffectsSpec()
+            style == AppThemeStyle.STUDIO -> tween(140)
+            else -> tween(100)
+        },
+        label = "sheetHandleColor",
+    )
+
+    val handleShape = if (style == AppThemeStyle.MONOLITH) RoundedCornerShape(1.dp) else CircleShape
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        isHeld = ev.changes.any { it.pressed }
+                    }
+                }
+            }
+            .padding(top = 12.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = width, height = height)
+                .clip(handleShape)
+                .background(handleColor),
         )
     }
 }

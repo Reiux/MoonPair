@@ -116,6 +116,22 @@ internal class NearbySightingTracker(
         }
     }
 
+    /**
+     * Pure in-memory pre-filter evaluated before any Android Bluetooth Binder IPC
+     * (`bondedDevices`, `bondState`, or `isConnected` reflection) on every BLE ad packet.
+     */
+    internal fun passesCheapPreFilter(
+        deviceName: String?,
+        rssi: Int,
+        advertiseFlags: Int,
+    ): Boolean {
+        val cleanName = deviceName?.trim().orEmpty()
+        if (cleanName.isEmpty()) return false
+        if (rssi < minRssiDbm || rssi > maxPlausibleRssiDbm) return false
+        if (!isDiscoverableAd(advertiseFlags)) return false
+        return DeviceProfiles.isMoondropBtDevice(cleanName)
+    }
+
     fun recordSighting(
         macAddress: String,
         deviceName: String?,
@@ -127,13 +143,10 @@ internal class NearbySightingTracker(
     ): SightingDecision {
         val cleanMac = macAddress.trim().uppercase(Locale.US)
         val cleanName = deviceName?.trim().orEmpty()
-        if (cleanMac.isEmpty() || cleanName.isEmpty()) return SightingDecision.Ignored
+        if (cleanMac.isEmpty() || !passesCheapPreFilter(cleanName, rssi, advertiseFlags)) return SightingDecision.Ignored
         // Only show the Nearby Pairing popup for genuinely unpaired earbuds; already-paired
         // earbuds auto-reconnect via Android and should show the normal connected popup directly.
         if (isBonded || isOsConnected) return SightingDecision.Ignored
-        if (rssi < minRssiDbm || rssi > maxPlausibleRssiDbm) return SightingDecision.Ignored
-        if (!isDiscoverableAd(advertiseFlags)) return SightingDecision.Ignored
-        if (!DeviceProfiles.isMoondropBtDevice(cleanName)) return SightingDecision.Ignored
 
         val mKey = modelKeyFor(cleanName)
         synchronized(lock) {
@@ -543,8 +556,10 @@ object NearbyPairingManager {
         }
 
         override fun onScanFailed(errorCode: Int) {
-            isScanning = false
-            activeScanner = null
+            synchronized(stateLock) {
+                isScanning = false
+                activeScanner = null
+            }
             MoondropStateStore.log("Nearby BLE scan failed (code $errorCode)")
         }
     }
@@ -739,6 +754,10 @@ object NearbyPairingManager {
         val rawFlags = scanRecord?.advertiseFlags?.takeIf { it >= 0 }
             ?: scanRecord?.bytes?.let { NearbySightingTracker.parseRawBleAdvertisement(it).flags }
             ?: -1
+
+        // Short-circuit non-Moondrop, distant, or non-discoverable ads before touching Binder IPC
+        // (bondedDevices / bondState / hidden isConnected reflection).
+        if (!tracker.passesCheapPreFilter(rawName, result.rssi, rawFlags)) return
 
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         val matchedBondedAudio = findMatchingBondedAudioDevice(adapter, rawName)

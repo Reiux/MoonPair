@@ -185,4 +185,42 @@ class FirmwareFeatureGatesTest {
         val garden = simulatedState("MOONDROP The Garden", "1.35.41")
         assertTrue(garden.effectivePromptVoiceSwitchSupported)
     }
+
+    @Test
+    fun notificationAncPills_honorFirmwareGatesForAdaptiveAndWind() {
+        val v303Pills = BluetoothMonitorService.resolveNotificationAncPills(
+            state = simulatedState("MOONDROP Pudding", "3.0.3"),
+            forceShowWindToggle = false,
+        )
+        assertTrue(v303Pills.hasAncRow)
+        assertTrue(v303Pills.showAnc)
+        assertFalse(v303Pills.showAdaptive)
+        assertFalse(v303Pills.showWind)
+
+        val v326Pills = BluetoothMonitorService.resolveNotificationAncPills(
+            state = simulatedState("MOONDROP Pudding", "3.2.6"),
+            forceShowWindToggle = false,
+        )
+        assertTrue(v326Pills.showAdaptive)
+        assertFalse(v326Pills.showWind)
+
+        val v355Pills = BluetoothMonitorService.resolveNotificationAncPills(
+            state = simulatedState("MOONDROP Pudding", "3.5.5"),
+            forceShowWindToggle = false,
+        )
+        assertTrue(v355Pills.showAdaptive)
+        assertTrue(v355Pills.showWind)
+
+        val forcedWind = BluetoothMonitorService.resolveNotificationAncPills(
+            state = simulatedState("MOONDROP Pudding", "3.0.3"),
+            forceShowWindToggle = true,
+        )
+        assertTrue(forcedWind.showWind)
+
+        val nonAncPills = BluetoothMonitorService.resolveNotificationAncPills(
+            state = simulatedState("MOONDROP Block", "1.0.0"),
+            forceShowWindToggle = true,
+        )
+        assertFalse(nonAncPills.hasAncRow)
+    }
 }

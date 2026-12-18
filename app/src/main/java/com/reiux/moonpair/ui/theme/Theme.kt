@@ -2,7 +2,11 @@ package com.reiux.moonpair.ui.theme
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -15,12 +19,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -149,7 +156,7 @@ private fun studioColorScheme(dark: Boolean, accent: StudioAccent): ColorScheme 
             secondaryContainer = Color(0xFF23262E),
             onSecondaryContainer = Color(0xFFF2F3F7),
             tertiary = if (isGold) Color(0xFF8AA8D6) else Color(0xFF7B68EE),
-            onTertiary = Color.White,
+            onTertiary = if (isGold) Color(0xFF0E1B2E) else Color.White,
             tertiaryContainer = Color(0xFF222531),
             onTertiaryContainer = Color(0xFFDCE4F5),
             background = Color(0xFF0B0C10),
@@ -292,7 +299,7 @@ private fun hyperOsColorScheme(dark: Boolean): ColorScheme {
             secondaryContainer = Color(0xFF2D2D2D),
             onSecondaryContainer = Color(0xFFE9E9E9),
             tertiary = Color(0xFF5DAAFF),
-            onTertiary = Color.White,
+            onTertiary = Color(0xFF081B33),
             tertiaryContainer = Color(0xFF1F2D42),
             onTertiaryContainer = Color(0xFFAECDFF),
             background = Color.Black,
@@ -325,7 +332,7 @@ private fun hyperOsColorScheme(dark: Boolean): ColorScheme {
             secondaryContainer = Color(0xFFF0F0F0),
             onSecondaryContainer = Color(0xFF1A1A1A),
             tertiary = Color(0xFF5D9BFF),
-            onTertiary = Color.White,
+            onTertiary = Color(0xFF081B33),
             tertiaryContainer = Color(0xFFEAF2FF),
             onTertiaryContainer = Color(0xFF3482FF),
             background = Color(0xFFF7F7F7),
@@ -554,8 +561,12 @@ val AppTypography = Typography(
     ),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val StudioTypography = Typography(
+    displayLarge = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    displayMedium = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
     displaySmall = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    headlineLarge = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
     headlineMedium = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
     headlineSmall = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
     titleLarge = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
@@ -567,10 +578,29 @@ private val StudioTypography = Typography(
     labelLarge = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
     labelSmall = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+    displayLargeEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+    displayMediumEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+    displaySmallEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp),
+    headlineLargeEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.25).sp),
+    headlineMediumEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.2).sp),
+    headlineSmallEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.1).sp),
+    titleLargeEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold),
+    titleMediumEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    titleSmallEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    bodyLargeEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodyMediumEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    bodySmallEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    labelLargeEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold),
+    labelMediumEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold),
+    labelSmallEmphasized = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val MonolithTypography = Typography(
+    displayLarge = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+    displayMedium = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp),
     displaySmall = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
+    headlineLarge = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
     headlineMedium = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
     headlineSmall = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
     titleLarge = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
@@ -582,6 +612,21 @@ private val MonolithTypography = Typography(
     labelLarge = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp),
     labelMedium = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
     labelSmall = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
+    displayLargeEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
+    displayMediumEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.7.sp),
+    displaySmallEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
+    headlineLargeEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp),
+    headlineMediumEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp),
+    headlineSmallEmphasized = TextStyle(fontFamily = DotoDisplayFamily, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp),
+    titleLargeEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
+    titleMediumEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    titleSmallEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    bodyLargeEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodyMediumEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    bodySmallEmphasized = TextStyle(fontFamily = SpaceGroteskFamily, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    labelLargeEmphasized = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp),
+    labelMediumEmphasized = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
+    labelSmallEmphasized = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
 )
 
 private fun applyAmoledToColorScheme(scheme: ColorScheme): ColorScheme = scheme.copy(
@@ -705,7 +750,7 @@ private fun buildDesignTokens(
             isDark = dark,
             accent = primaryAccent,
             accentBright = brightAccent,
-            accentOn = if (isGold && dark) Color(0xFF1A1408) else Color.White,
+            accentOn = if (dark) (if (isGold) Color(0xFF1A1408) else Color(0xFF00161C)) else Color.White,
             accentFill = primaryAccent.copy(alpha = if (dark) 0.18f else 0.13f),
             accentSecondary = deepAccent,
             canvas = when {
@@ -869,15 +914,31 @@ fun MoonPairTheme(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val isReducedMotion = remember(context) {
-        try {
-            android.provider.Settings.Global.getFloat(
-                context.contentResolver,
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) <= 0f
-        } catch (_: Throwable) {
-            false
+    fun readReducedMotion(): Boolean = try {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) <= 0f
+    } catch (_: Throwable) {
+        false
+    }
+    var isReducedMotion by remember(context) { mutableStateOf(readReducedMotion()) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                isReducedMotion = readReducedMotion()
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                observer,
+            )
+        }
+        onDispose {
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
         }
     }
     AppPreferences.init(context)
@@ -948,16 +1009,18 @@ fun MoonPairTheme(
     }
 
     val miuixSchemeMode = if (settings.useHyperOsMonet) {
-        when (settings.themeMode) {
-            AppThemeMode.SYSTEM -> ColorSchemeMode.MonetSystem
-            AppThemeMode.LIGHT -> ColorSchemeMode.MonetLight
-            AppThemeMode.DARK -> ColorSchemeMode.MonetDark
+        when {
+            darkTheme != null -> if (resolvedDark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight
+            settings.themeMode == AppThemeMode.SYSTEM -> ColorSchemeMode.MonetSystem
+            settings.themeMode == AppThemeMode.LIGHT -> ColorSchemeMode.MonetLight
+            else -> ColorSchemeMode.MonetDark
         }
     } else {
-        when (settings.themeMode) {
-            AppThemeMode.SYSTEM -> ColorSchemeMode.System
-            AppThemeMode.LIGHT -> ColorSchemeMode.Light
-            AppThemeMode.DARK -> ColorSchemeMode.Dark
+        when {
+            darkTheme != null -> if (resolvedDark) ColorSchemeMode.Dark else ColorSchemeMode.Light
+            settings.themeMode == AppThemeMode.SYSTEM -> ColorSchemeMode.System
+            settings.themeMode == AppThemeMode.LIGHT -> ColorSchemeMode.Light
+            else -> ColorSchemeMode.Dark
         }
     }
     val miuixPalette = ColorSpecEngine.toMiuixPaletteStyle(settings.paletteStyle)
@@ -1025,7 +1088,9 @@ fun MoonPairTheme(
         } else {
             colorScheme
         }
-        val effectiveTokens = buildDesignTokens(activeStyle, activeStudioAccent, resolvedDark, useAmoled, effectiveColorScheme)
+        val effectiveTokens = remember(activeStyle, activeStudioAccent, resolvedDark, useAmoled, effectiveColorScheme) {
+            buildDesignTokens(activeStyle, activeStudioAccent, resolvedDark, useAmoled, effectiveColorScheme)
+        }
         val windowPosture = rememberWindowPosture()
         MiuixTheme(colors = effectiveMiuix) {
             CompositionLocalProvider(

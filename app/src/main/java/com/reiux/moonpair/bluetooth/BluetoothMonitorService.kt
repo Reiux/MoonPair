@@ -19,8 +19,13 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -42,6 +47,12 @@ class BluetoothMonitorService : Service() {
     }
 
     private val receiver = BluetoothConnectionReceiver()
+    private val recentUsbAttachLock = Any()
+    private val recentUsbAttachMs = HashMap<Int, Long>()
+    private val usbAudioHandler = Handler(Looper.getMainLooper())
+    private var pendingUsbAudioProbe: Runnable? = null
+    private var usbAudioCallback: AudioDeviceCallback? = null
+
     private val usbReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val action = intent.action ?: return
@@ -60,45 +71,85 @@ class BluetoothMonitorService : Service() {
             } catch (_: Throwable) {
                 null
             }
-            val product = DeviceProfiles.resolveUsbProduct(device) ?: return
             when (action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    MoondropStateStore.log("USB DAC attached: ${product.displayModel}")
-                    UsbEchoAClient.notifyUsbTopologyChanged()
-                    if (product.protocolFamily != UsbProtocolFamily.WALKPLAY_ECHO_A) {
-                        DeviceArtworkCache.prefetchAsync(context, product.displayModel)
-                    }
-                    MoondropProtocolClient.refreshKnownDevices(context)
-                    var shouldShowPopup = false
-                    if (device != null && UsbEchoAClient.hasPermission(context, device)) {
-                        UsbEchoAClient.connect(context, device, requestPermissionIfNeeded = false)
-                        shouldShowPopup = true
-                    } else if (device != null) {
-                        val cur = MoondropStateStore.state.value
-                        if (!cur.isConnected || cur.isUsbDevice) {
-                            MoondropStateStore.restoreOrInitForDevice(
-                                name = product.displayModel,
-                                macAddress = UsbEchoAClient.usbAddressFor(device),
-                                isConnected = false,
-                                isSimulated = false,
-                                isUsb = true,
-                                usbCapabilities = product.capabilities,
-                            )
-                            shouldShowPopup = true
-                        }
-                    }
-                    refreshNotification(context)
-                    if (shouldShowPopup) {
-                        BluetoothConnectionReceiver.launchPopupIfAllowed(context)
+                    if (device != null) {
+                        handleUsbDeviceAttached(context, device)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    BluetoothConnectionReceiver.resetPopupDebounce()
-                    UsbEchoAClient.handleDetached(context, device)
-                    refreshNotification(context)
+                    handleUsbDeviceDetached(context, device)
                 }
             }
         }
+    }
+
+    private fun isUsbAudioDevice(info: AudioDeviceInfo): Boolean =
+        info.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            info.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            info.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+
+    private fun handleUsbDeviceAttached(context: Context, device: UsbDevice) {
+        val product = DeviceProfiles.resolveUsbProduct(device) ?: return
+        val now = System.currentTimeMillis()
+        synchronized(recentUsbAttachLock) {
+            val iter = recentUsbAttachMs.entries.iterator()
+            while (iter.hasNext()) {
+                if (now - iter.next().value >= USB_ATTACH_DEDUP_MS) {
+                    iter.remove()
+                }
+            }
+            val prev = recentUsbAttachMs[device.deviceId]
+            if (prev != null && now - prev < USB_ATTACH_DEDUP_MS) {
+                return
+            }
+            recentUsbAttachMs[device.deviceId] = now
+        }
+
+        MoondropStateStore.log("USB DAC attached: ${product.displayModel}")
+        UsbEchoAClient.notifyUsbTopologyChanged()
+        if (product.protocolFamily != UsbProtocolFamily.WALKPLAY_ECHO_A) {
+            DeviceArtworkCache.prefetchAsync(context, product.displayModel)
+        }
+        MoondropProtocolClient.refreshKnownDevices(context)
+        var shouldShowPopup = false
+        if (UsbEchoAClient.hasPermission(context, device)) {
+            UsbEchoAClient.connect(context, device, requestPermissionIfNeeded = false)
+            shouldShowPopup = true
+        } else {
+            val cur = MoondropStateStore.state.value
+            if (!cur.isConnected || cur.isUsbDevice) {
+                MoondropStateStore.restoreOrInitForDevice(
+                    name = product.displayModel,
+                    macAddress = UsbEchoAClient.usbAddressFor(device),
+                    isConnected = false,
+                    isSimulated = false,
+                    isUsb = true,
+                    usbCapabilities = product.capabilities,
+                )
+                shouldShowPopup = true
+            }
+        }
+        refreshNotification(context)
+        if (shouldShowPopup) {
+            BluetoothConnectionReceiver.launchPopupIfAllowed(context)
+        }
+    }
+
+    private fun handleUsbDeviceDetached(context: Context, device: UsbDevice?) {
+        synchronized(recentUsbAttachLock) {
+            if (device != null) {
+                recentUsbAttachMs.remove(device.deviceId)
+            } else {
+                recentUsbAttachMs.clear()
+            }
+        }
+        if (device != null && DeviceProfiles.resolveUsbProduct(device) == null) {
+            return
+        }
+        BluetoothConnectionReceiver.resetPopupDebounce()
+        UsbEchoAClient.handleDetached(context, device)
+        refreshNotification(context)
     }
 
     private var foregroundStarted = false
@@ -162,7 +213,48 @@ class BluetoothMonitorService : Service() {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
-        ContextCompat.registerReceiver(this, usbReceiver, usbFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, usbReceiver, usbFilter, ContextCompat.RECEIVER_EXPORTED)
+
+        // Fallback for ROMs (e.g. HyperOS 2) that suppress background ACTION_USB_DEVICE_ATTACHED
+        // broadcasts: AudioDeviceCallback still fires reliably when a USB DAC/DSP enumerates.
+        val audioManager = getSystemService(AudioManager::class.java)
+        if (audioManager != null) {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                    if (!addedDevices.any(::isUsbAudioDevice)) return
+                    pendingUsbAudioProbe?.let { usbAudioHandler.removeCallbacks(it) }
+                    pendingUsbAudioProbe = null
+                    val matches = UsbEchoAClient.findAttachedSupportedDevices(this@BluetoothMonitorService)
+                    if (matches.isNotEmpty()) {
+                        matches.forEach { (dev, _) -> handleUsbDeviceAttached(this@BluetoothMonitorService, dev) }
+                    } else {
+                        val probe = Runnable {
+                            pendingUsbAudioProbe = null
+                            UsbEchoAClient.findAttachedSupportedDevices(this@BluetoothMonitorService)
+                                .forEach { (dev, _) -> handleUsbDeviceAttached(this@BluetoothMonitorService, dev) }
+                        }
+                        pendingUsbAudioProbe = probe
+                        usbAudioHandler.postDelayed(probe, 350L)
+                    }
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                    if (!removedDevices.any(::isUsbAudioDevice)) return
+                    pendingUsbAudioProbe?.let { usbAudioHandler.removeCallbacks(it) }
+                    pendingUsbAudioProbe = null
+                    val remaining = UsbEchoAClient.findAttachedSupportedDevices(this@BluetoothMonitorService)
+                    val remainingIds = remaining.map { it.first.deviceId }.toSet()
+                    synchronized(recentUsbAttachLock) {
+                        recentUsbAttachMs.keys.retainAll(remainingIds)
+                    }
+                    if (remaining.isEmpty() && MoondropStateStore.state.value.isUsbDevice) {
+                        handleUsbDeviceDetached(this@BluetoothMonitorService, null)
+                    }
+                }
+            }
+            usbAudioCallback = callback
+            audioManager.registerAudioDeviceCallback(callback, usbAudioHandler)
+        }
 
         MoondropStateStore.update { it.copy(isMonitoring = true) }
         MoondropStateStore.log("Background monitor started")
@@ -242,6 +334,12 @@ class BluetoothMonitorService : Service() {
                 unregisterReceiver(usbReceiver)
             } catch (_: IllegalArgumentException) {
             }
+            usbAudioHandler.removeCallbacksAndMessages(null)
+            pendingUsbAudioProbe = null
+            usbAudioCallback?.let { cb ->
+                getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(cb)
+            }
+            usbAudioCallback = null
             NearbyPairingManager.stopMonitoring(this)
             com.reiux.moonpair.service.PerAppProfileMonitor.stop()
             MoondropStateStore.update { it.copy(isMonitoring = false) }
@@ -258,6 +356,7 @@ class BluetoothMonitorService : Service() {
         private const val MONITOR_NOTIFICATION_ID = 1001
         private const val POPUP_NOTIFICATION_ID = 1002
         private const val FIRMWARE_NOTIFICATION_ID_BASE = 1100
+        private const val USB_ATTACH_DEDUP_MS = 4000L
 
         private fun hasPersistentBluetoothFgsPermission(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -386,6 +485,40 @@ class BluetoothMonitorService : Service() {
             return builder.build()
         }
 
+        internal data class NotificationAncPills(
+            val hasAncRow: Boolean,
+            val showAnc: Boolean,
+            val showNormal: Boolean,
+            val showTransparency: Boolean,
+            val showAdaptive: Boolean,
+            val showWind: Boolean,
+        )
+
+        internal fun resolveNotificationAncPills(
+            state: MoondropDeviceState,
+            forceShowWindToggle: Boolean,
+        ): NotificationAncPills {
+            val modes = state.effectiveSupportedAncModes
+            if (modes.isEmpty()) {
+                return NotificationAncPills(
+                    hasAncRow = false,
+                    showAnc = false,
+                    showNormal = false,
+                    showTransparency = false,
+                    showAdaptive = false,
+                    showWind = false,
+                )
+            }
+            return NotificationAncPills(
+                hasAncRow = true,
+                showAnc = AncMode.ANC in modes,
+                showNormal = AncMode.NORMAL in modes,
+                showTransparency = AncMode.TRANSPARENCY in modes,
+                showAdaptive = AncMode.ADAPTIVE in modes,
+                showWind = AncMode.WIND in modes || state.effectiveSupportsWind || forceShowWindToggle,
+            )
+        }
+
         private fun buildCollapsedRemoteViews(
             context: Context,
             lctx: Context,
@@ -434,17 +567,19 @@ class BluetoothMonitorService : Service() {
             } else {
                 val left = state.displayLeftBattery
                 val right = state.displayRightBattery
+                val leftBolt = if (state.leftCharging == true) "⚡" else ""
+                val rightBolt = if (state.rightCharging == true) "⚡" else ""
                 buildString {
-                    if (left != null) append("L $left%")
+                    if (left != null) append("L $left%$leftBolt")
                     if (left != null && right != null) append("  ·  ")
-                    if (right != null) append("R $right%")
+                    if (right != null) append("R $right%$rightBolt")
                     if (state.caseBattery != null) append("  ·  C ${state.caseBattery}%")
                     if (isEmpty()) append(lctx.getString(R.string.status_connected))
                 }
             }
             rv.setTextViewText(R.id.notif_battery, batLine)
 
-            if (state.supportedAncModes.isNotEmpty()) {
+            if (state.effectiveSupportedAncModes.isNotEmpty()) {
                 rv.setViewVisibility(R.id.notif_mode_badge, View.VISIBLE)
                 rv.setTextViewText(R.id.notif_mode_badge, lctx.getString(state.ancMode.labelRes))
             } else {
@@ -475,7 +610,8 @@ class BluetoothMonitorService : Service() {
                         state.usbVolume?.let { "$it%" } ?: "--",
                     )
                     caps.supportsAmpMode -> if (state.dacWorkMode == 1) "Class-AB" else "Class-H"
-                    else -> lctx.getString(R.string.status_band_dsp, caps.bandCount)
+                    caps.supportsHardwareEq && caps.bandCount > 0 -> lctx.getString(R.string.status_band_dsp, caps.bandCount)
+                    else -> caps.sampleRateLabel
                 }
                 val rightBadge = when (caps.gainStyle) {
                     UsbGainStyle.TWO_STEP_LOW_HIGH -> {
@@ -488,7 +624,17 @@ class BluetoothMonitorService : Service() {
                         2 -> lctx.getString(R.string.gain_high_full)
                         else -> lctx.getString(R.string.notif_gain_unknown)
                     }
-                    UsbGainStyle.NONE -> caps.sampleRateLabel
+                    UsbGainStyle.NONE -> when {
+                        (caps.supportsVolume || caps.supportsAmpMode) && caps.supportsHardwareEq && caps.bandCount > 0 ->
+                            lctx.getString(R.string.status_band_eq, caps.bandCount)
+                        state.usbLiveSampleRateHz != null -> {
+                            val hz = state.usbLiveSampleRateHz
+                            if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000f)} kHz"
+                        }
+                        caps.supportsHardwareEq && caps.sampleRateLabel.endsWith("kHz") ->
+                            "${caps.sampleRateLabel} DSP"
+                        else -> caps.sampleRateLabel
+                    }
                 }
                 rv.setTextViewText(R.id.notif_left_badge, leftBadge)
                 rv.setTextViewText(R.id.notif_right_badge, rightBadge)
@@ -496,8 +642,10 @@ class BluetoothMonitorService : Service() {
             } else {
                 val left = state.displayLeftBattery
                 val right = state.displayRightBattery
-                rv.setTextViewText(R.id.notif_left_badge, "L ${left?.let { "$it%" } ?: "--"}")
-                rv.setTextViewText(R.id.notif_right_badge, "R ${right?.let { "$it%" } ?: "--"}")
+                val leftBolt = if (state.leftCharging == true) "⚡" else ""
+                val rightBolt = if (state.rightCharging == true) "⚡" else ""
+                rv.setTextViewText(R.id.notif_left_badge, "L ${left?.let { "$it%$leftBolt" } ?: "--"}")
+                rv.setTextViewText(R.id.notif_right_badge, "R ${right?.let { "$it%$rightBolt" } ?: "--"}")
 
                 if (state.supportsCaseBattery || state.caseBattery != null) {
                     rv.setViewVisibility(R.id.notif_case_badge, View.VISIBLE)
@@ -507,14 +655,15 @@ class BluetoothMonitorService : Service() {
                 }
             }
 
-            if (state.supportedAncModes.isEmpty()) {
+            val prefs = AppPreferences.settings.value
+            val ancPills = resolveNotificationAncPills(state, prefs.forceShowWindToggle)
+            if (!ancPills.hasAncRow) {
                 rv.setViewVisibility(R.id.notif_anc_row, View.GONE)
                 rv.setViewVisibility(R.id.notif_anc_row_extra, View.GONE)
                 return rv
             }
             rv.setViewVisibility(R.id.notif_anc_row, View.VISIBLE)
 
-            val prefs = AppPreferences.settings.value
             val activeFg = ContextCompat.getColor(context, R.color.notif_pill_active_fg)
             val inactiveFg = ContextCompat.getColor(context, R.color.notif_pill_inactive_fg)
 
@@ -555,12 +704,11 @@ class BluetoothMonitorService : Service() {
                 rv.setOnClickPendingIntent(btnId, pi)
             }
 
-            val modes = state.supportedAncModes
-            val showAnc = AncMode.ANC in modes
-            val showNormal = AncMode.NORMAL in modes
-            val showTransparency = AncMode.TRANSPARENCY in modes
-            val showAdaptive = AncMode.ADAPTIVE in modes
-            val showWind = AncMode.WIND in modes || state.supportsWind || prefs.forceShowWindToggle
+            val showAnc = ancPills.showAnc
+            val showNormal = ancPills.showNormal
+            val showTransparency = ancPills.showTransparency
+            val showAdaptive = ancPills.showAdaptive
+            val showWind = ancPills.showWind
 
             bindPill(R.id.btn_anc, R.id.ic_anc, R.id.txt_anc, AncMode.ANC, showAnc, 301)
             bindPill(R.id.btn_normal, R.id.ic_normal, R.id.txt_normal, AncMode.NORMAL, showNormal, 302)

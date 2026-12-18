@@ -71,7 +71,7 @@ object PeEqCodec {
         val preampDb: Float,
         val bands: List<Band>,
     ) {
-        fun withAutoPreamp(): Profile {
+        fun withAutoPreamp(sampleRate: Double = 48000.0): Profile {
             val safeBasePreamp = finiteCoerceIn(preampDb, -12f, 12f, 0f)
             val safeBands = bands.map { band ->
                 band.copy(
@@ -80,16 +80,9 @@ object PeEqCodec {
                     q = finiteCoerceIn(band.q, 0.2f, 12f, 0.707f),
                 )
             }
-            val probeProfile = Profile(preampDb = 0f, bands = safeBands)
-            var peak = 0.0
-            for (i in 0..48) {
-                val hz = 20.0 * 1000.0.pow(i / 48.0)
-                val db = magnitudeDb(probeProfile, hz)
-                if (db.isFinite() && db > peak) peak = db
-            }
-            val nextPreamp = if (peak > 0.05) -peak.toFloat() else 0f
+            val nextPreamp = StudioDspEngine.computeRecommendedPreampDb(safeBands, sampleRate)
             val rounded = if (nextPreamp.isFinite()) {
-                ((nextPreamp * 10f).roundToInt() / 10f).coerceIn(-12f, 12f)
+                nextPreamp.coerceIn(-12f, 12f)
             } else {
                 safeBasePreamp
             }
@@ -560,69 +553,18 @@ object PeEqCodec {
         originalAt: (Double) -> Double,
         targetAt: (Double) -> Double,
         bandCount: Int = 5,
+        contract: DspHardwareContract? = null,
+        lockedBands: Map<Int, Band> = emptyMap(),
     ): Profile {
-        val count = bandCount.coerceIn(3, 10)
-        val anchorFreqs = when (count) {
-            5 -> listOf(55, 220, 950, 3200, 8500)
-            8 -> listOf(45, 130, 350, 850, 2000, 4200, 8000, 13500)
-            9 -> listOf(35, 85, 190, 420, 950, 2100, 4200, 7800, 13500)
-            else -> List(count) { idx ->
-                (45.0 * (220.0).pow(idx.toDouble() / (count - 1).coerceAtLeast(1))).roundToInt()
-            }
-        }
-        val testFreqs = List(32) { i -> 25.0 * (600.0).pow(i / 31.0) }
-        val desiredDelta = testFreqs.map { f ->
-            (targetAt(f) - originalAt(f)).coerceIn(-10.0, 8.0)
-        }
-
-        val bands = anchorFreqs.map { f ->
-            val d = (targetAt(f.toDouble()) - originalAt(f.toDouble())).coerceIn(-8.0, 6.0)
-            Band(
-                freq = f,
-                gainDb = d.toFloat().roundHalf(),
-                q = 1.2f,
-                filterType = FilterType.PEAKING,
-            )
-        }.toMutableList()
-
-        fun loss(candidate: List<Band>): Double {
-            val pr = Profile(0f, candidate)
-            var sum = 0.0
-            for (i in testFreqs.indices) {
-                val err = magnitudeDb(pr, testFreqs[i]) - desiredDelta[i]
-                // Weight audible 40 Hz – 8 kHz more strongly than extreme edges
-                val w = if (testFreqs[i] in 40.0..8000.0) 1.5 else 0.6
-                sum += w * err * err
-            }
-            return sum
-        }
-
-        var bestLoss = loss(bands)
-        repeat(4) {
-            for (i in bands.indices) {
-                val cur = bands[i]
-                for (deltaG in floatArrayOf(-1.5f, -0.5f, 0.5f, 1.5f)) {
-                    val nextG = (cur.gainDb + deltaG).coerceIn(-10f, 6f)
-                    bands[i] = cur.copy(gainDb = nextG)
-                    val l = loss(bands)
-                    if (l < bestLoss) bestLoss = l else bands[i] = cur
-                }
-                val curG = bands[i]
-                for (nextQ in floatArrayOf(0.7f, 1.0f, 1.4f, 2.2f, 3.2f)) {
-                    bands[i] = curG.copy(q = nextQ)
-                    val l = loss(bands)
-                    if (l < bestLoss) bestLoss = l else bands[i] = curG
-                }
-                val curQ = bands[i]
-                for (fMul in floatArrayOf(0.85f, 1.18f)) {
-                    val nf = (curQ.freq * fMul).roundToInt().coerceIn(30, 14000)
-                    bands[i] = curQ.copy(freq = nf)
-                    val l = loss(bands)
-                    if (l < bestLoss) bestLoss = l else bands[i] = curQ
-                }
-            }
-        }
-        return Profile(0f, bands.map { it.copy(gainDb = it.gainDb.roundHalf()) }).withAutoPreamp()
+        val effectiveContract = contract ?: DspHardwareContract.defaultBt(
+            bandCount = bandCount.coerceIn(3, MAX_BANDS),
+        )
+        return StudioDspEngine.solveCompositeEq(
+            originalAt = originalAt,
+            targetAt = targetAt,
+            contract = effectiveContract,
+            lockedBands = lockedBands,
+        )
     }
 
     private fun Float.roundHalf(): Float = if (isFinite()) (this * 2f).roundToInt() / 2f else 0f
@@ -743,14 +685,24 @@ object PeEqCodec {
 
     /**
      * Computes 24-bit fixed-point biquad coefficients for Conexant / Synopsys Freeman3
-     * (FreeDSP, MAY, ECHO-B, DUSK-SP, Starlight, Click), verified against official
-     * libcxaudiodsplib_embca_jni.so (EqDesign / EqDesignFx / CxAudioConvertEqParams2Coeffs):
+     * (FreeDSP, MAY, ECHO-B, DUSK-SP, Starlight, Click):
      *   - Unity/bypass (gainDb == 0 on Peaking/Shelf): Gain = 3, B0 = 2^22 (4194304), others = 0.
-     *   - Active band: shift s = floor(log2(maxCoeff)) + 1, scale = 2^(23 - s), Gain = s + 2.
+     *   - Active band: shift s = floor(log2(maxCoeff)) + 1 (clamped -2..5), scale = 2^(23 - s), Gain = s + 2.
+     *   - Enforces post-quantization pole stability (max(|r1|, |r2|) < 1.0) via 4-corner (floor/ceil)
+     *     denominator search + inward LSB nudge, with per-rate unity-bypass fallback on extreme hi-res
+     *     (>= 192 kHz) 24-bit numerator underflow or > 3 dB nudged deviation.
      */
     fun encodeFreeman3Biquad(band: Band, sampleRate: Double = 48000.0): Freeman3BiquadCoeffs {
+        val unity = Freeman3BiquadCoeffs(
+            gainShift = 3,
+            b0 = 4194304,
+            b1 = 0,
+            b2 = 0,
+            a0 = 0,
+            a1 = 0,
+        )
         val safeSampleRate = if (sampleRate.isFinite()) sampleRate.coerceIn(8000.0, 384000.0) else 48000.0
-        val gainDb = finiteCoerceIn(band.gainDb, -12f, 12f, 0f).toDouble()
+        val gainDb = finiteCoerceIn(band.gainDb, -12f, 18f, 0f).toDouble()
         val freq = band.freq.coerceIn(20, 20000).toDouble().coerceAtMost(safeSampleRate * 0.495)
         val q = finiteCoerceIn(band.q, 0.2f, 12f, 0.707f).toDouble()
 
@@ -758,14 +710,7 @@ object PeEqCodec {
             band.filterType == FilterType.LOW_SHELF ||
             band.filterType == FilterType.HIGH_SHELF
         if (isGainFilter && abs(gainDb) < 1e-6) {
-            return Freeman3BiquadCoeffs(
-                gainShift = 3,
-                b0 = 4194304,
-                b1 = 0,
-                b2 = 0,
-                a0 = 0,
-                a1 = 0,
-            )
+            return unity
         }
 
         val a = 10.0.pow(gainDb / 40.0)
@@ -815,17 +760,19 @@ object PeEqCodec {
                 a2 = (a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha
             }
             FilterType.LOW_PASS -> {
-                b0 = (1.0 - cosW0) / 2.0
-                b1 = 1.0 - cosW0
-                b2 = (1.0 - cosW0) / 2.0
+                val passGain = a * a
+                b0 = passGain * (1.0 - cosW0) / 2.0
+                b1 = passGain * (1.0 - cosW0)
+                b2 = passGain * (1.0 - cosW0) / 2.0
                 a0 = 1.0 + alpha
                 a1 = -2.0 * cosW0
                 a2 = 1.0 - alpha
             }
             FilterType.HIGH_PASS -> {
-                b0 = (1.0 + cosW0) / 2.0
-                b1 = -(1.0 + cosW0)
-                b2 = (1.0 + cosW0) / 2.0
+                val passGain = a * a
+                b0 = passGain * (1.0 + cosW0) / 2.0
+                b1 = -passGain * (1.0 + cosW0)
+                b2 = passGain * (1.0 + cosW0) / 2.0
                 a0 = 1.0 + alpha
                 a1 = -2.0 * cosW0
                 a2 = 1.0 - alpha
@@ -840,20 +787,123 @@ object PeEqCodec {
 
         val maxCoeff = maxOf(abs(nb0), abs(nb1), abs(nb2), abs(na1), abs(na2))
         val shift = if (maxCoeff > 0.0 && maxCoeff.isFinite()) {
-            (floor(log2(maxCoeff)).toInt() + 1).coerceIn(0, 5)
+            (floor(log2(maxCoeff)).toInt() + 1).coerceIn(-2, 5)
         } else {
             1
         }
-        val scale = (1 shl (23 - shift)).toDouble()
-        fun to24(v: Double): Int = if (v.isFinite()) (v * scale).roundToInt().coerceIn(-8388608, 8388607) else 0
+        val scale = (1L shl (23 - shift)).toDouble()
+        fun clamp24(v: Int): Int = v.coerceIn(-8388608, 8388607)
+        fun to24(v: Double): Int = if (v.isFinite()) clamp24((v * scale).roundToInt()) else 0
+
+        val b0q = to24(nb0)
+        val b1q = to24(nb1)
+        val b2q = to24(nb2)
+        if (b0q == 0 && b1q == 0 && b2q == 0) {
+            return unity
+        }
+
+        fun maxPoleRadius(dA1: Double, dA2: Double): Double {
+            val disc = dA1 * dA1 - 4.0 * dA2
+            return if (disc >= 0.0) {
+                val s = sqrt(disc)
+                maxOf(abs((-dA1 + s) * 0.5), abs((-dA1 - s) * 0.5))
+            } else {
+                sqrt(dA2.coerceAtLeast(0.0))
+            }
+        }
+
+        fun magDb(cB0: Double, cB1: Double, cB2: Double, cA1: Double, cA2: Double, fHz: Double): Double {
+            val w = 2.0 * PI * fHz / safeSampleRate
+            val c1 = cos(-w)
+            val s1 = sin(-w)
+            val c2 = cos(-2.0 * w)
+            val s2 = sin(-2.0 * w)
+            val nr = cB0 + cB1 * c1 + cB2 * c2
+            val ni = cB1 * s1 + cB2 * s2
+            val dr = 1.0 + cA1 * c1 + cA2 * c2
+            val di = cA1 * s1 + cA2 * s2
+            val num = kotlin.math.hypot(nr, ni)
+            val den = kotlin.math.hypot(dr, di).coerceAtLeast(1e-18)
+            return 20.0 * kotlin.math.log10((num / den).coerceAtLeast(1e-12))
+        }
+
+        fun probeMaxErrorDb(ca0: Int, ca1: Int): Double {
+            val qB0 = b0q / scale
+            val qB1 = b1q / scale
+            val qB2 = b2q / scale
+            val qA1 = -ca0 / scale
+            val qA2 = -ca1 / scale
+            val probeFreqs = doubleArrayOf(
+                (freq * 0.5).coerceIn(20.0, safeSampleRate * 0.45),
+                freq.coerceIn(20.0, safeSampleRate * 0.45),
+                (freq * 2.0).coerceIn(20.0, safeSampleRate * 0.45),
+            )
+            var worst = 0.0
+            for (pf in probeFreqs) {
+                val err = abs(
+                    magDb(nb0, nb1, nb2, -na1, -na2, pf) -
+                        magDb(qB0, qB1, qB2, qA1, qA2, pf),
+                )
+                if (err > worst) worst = err
+            }
+            return worst
+        }
+
+        val candA0 = intArrayOf(
+            clamp24(floor(na1 * scale).toInt()),
+            clamp24(kotlin.math.ceil(na1 * scale).toInt()),
+        ).distinct()
+        val candA1 = intArrayOf(
+            clamp24(floor(na2 * scale).toInt()),
+            clamp24(kotlin.math.ceil(na2 * scale).toInt()),
+        ).distinct()
+
+        var bestA0: Int? = null
+        var bestA1: Int? = null
+        var bestErr = Double.POSITIVE_INFINITY
+        for (ca0 in candA0) {
+            for (ca1 in candA1) {
+                if (maxPoleRadius(-ca0 / scale, -ca1 / scale) < 1.0 - 1e-9) {
+                    val err = probeMaxErrorDb(ca0, ca1)
+                    if (err < bestErr) {
+                        bestErr = err
+                        bestA0 = ca0
+                        bestA1 = ca1
+                    }
+                }
+            }
+        }
+
+        var nudged = false
+        if (bestA0 == null || bestA1 == null) {
+            val baseA0 = to24(na1)
+            val baseA1 = to24(na2)
+            for (delta in 1..4) {
+                val nudgedA1 = clamp24(baseA1 + delta)
+                if (maxPoleRadius(-baseA0 / scale, -nudgedA1 / scale) < 1.0 - 1e-9) {
+                    bestA0 = baseA0
+                    bestA1 = nudgedA1
+                    bestErr = probeMaxErrorDb(baseA0, nudgedA1)
+                    nudged = true
+                    break
+                }
+            }
+        }
+
+        if (bestA0 == null || bestA1 == null) {
+            return unity
+        }
+        if (safeSampleRate >= 192000.0 && nudged && bestErr > 3.0) {
+            return unity
+        }
 
         return Freeman3BiquadCoeffs(
             gainShift = shift + 2,
-            b0 = to24(nb0),
-            b1 = to24(nb1),
-            b2 = to24(nb2),
-            a0 = to24(na1),
-            a1 = to24(na2),
+            b0 = b0q,
+            b1 = b1q,
+            b2 = b2q,
+            a0 = bestA0,
+            a1 = bestA1,
         )
     }
 
@@ -1027,15 +1077,20 @@ object PeEqCodec {
             a1n = 0.0
             a2n = 0.0
         } else {
+            // Use full signed Q2.30 headroom [-2.0, Int.MAX_VALUE / 2^30] so low-frequency
+            // poles (e.g. 20 Hz @ 96 kHz where -a1 = 1.999944) do not detune upward while
+            // still preventing 32-bit signed integer wraparound on extreme boosts.
+            val maxQ30 = Int.MAX_VALUE.toDouble() / WALKPLAY_Q30_SCALE
+            val minQ30 = Int.MIN_VALUE.toDouble() / WALKPLAY_Q30_SCALE
             val maxNum = maxOf(abs(b0n), abs(b1n), abs(b2n))
-            if (maxNum > 1.9999) {
-                val scale = 1.9999 / maxNum
+            if (maxNum > maxQ30) {
+                val scale = maxQ30 / maxNum
                 b0n *= scale
                 b1n *= scale
                 b2n *= scale
             }
-            a1n = a1n.coerceIn(-1.9999, 1.9999)
-            a2n = a2n.coerceIn(-1.9999, 1.9999)
+            a1n = a1n.coerceIn(minQ30, maxQ30)
+            a2n = a2n.coerceIn(minQ30, maxQ30)
         }
 
         val q30 = IntArray(5)

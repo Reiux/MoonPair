@@ -463,4 +463,51 @@ class MoondropProtocolTest {
         assertNull(com.reiux.moonpair.network.FirmwareUpdateChecker.resolveUuidFromMap(sampleMap, "space travel"))
         assertEquals("uuid-dp2", com.reiux.moonpair.network.FirmwareUpdateChecker.resolveUuidFromMap(sampleMap, "dawn pro 2"))
     }
+
+    @Test
+    fun eqPreviewSequence_advancesAcrossAllDevicesAndCancelsSupersededPreview() {
+        val sequencer = EqPreviewSequencer()
+        val firstSeq = sequencer.next()
+        assertTrue(sequencer.isCurrent(firstSeq))
+
+        val secondSeq = sequencer.next()
+        assertFalse(sequencer.isCurrent(firstSeq))
+        assertTrue(sequencer.isCurrent(secondSeq))
+    }
+
+    @Test
+    fun customAncOverride_mapsTxAndRxBidirectionallyIncludingAdaptive() {
+        val map4 = listOf(10, 20, 30, 40)
+        assertEquals(10, CustomAncOverrideMapper.txCode(AncMode.NORMAL, map4))
+        assertEquals(20, CustomAncOverrideMapper.txCode(AncMode.ANC, map4))
+        assertEquals(30, CustomAncOverrideMapper.txCode(AncMode.TRANSPARENCY, map4))
+        assertEquals(40, CustomAncOverrideMapper.txCode(AncMode.WIND, map4))
+        assertNull(CustomAncOverrideMapper.txCode(AncMode.ADAPTIVE, map4))
+
+        assertEquals(AncMode.NORMAL, CustomAncOverrideMapper.rxMode(10, map4))
+        assertEquals(AncMode.ANC, CustomAncOverrideMapper.rxMode(20, map4))
+        assertEquals(AncMode.TRANSPARENCY, CustomAncOverrideMapper.rxMode(30, map4))
+        assertEquals(AncMode.WIND, CustomAncOverrideMapper.rxMode(40, map4))
+        assertNull(CustomAncOverrideMapper.rxMode(99, map4))
+
+        val map5 = listOf(10, 20, 30, 40, 50)
+        assertEquals(50, CustomAncOverrideMapper.txCode(AncMode.ADAPTIVE, map5))
+        assertEquals(AncMode.ADAPTIVE, CustomAncOverrideMapper.rxMode(50, map5))
+    }
+
+    @Test
+    fun deviceProfiles_blockResolvesAsNonAncEarbudNotDefault() {
+        val exact = DeviceProfiles.resolveBt("Block")
+        assertEquals("BLOCK", exact.keyword)
+        assertEquals("MOONDROP Block", exact.displayModel)
+        assertTrue(exact.supportedAncModes.isEmpty())
+        assertFalse(exact.supportsAncSwitchConf)
+        assertFalse(exact.supportsGain)
+
+        val branded = DeviceProfiles.resolveBt("MOONDROP Block")
+        assertEquals("BLOCK", branded.keyword)
+        assertTrue(DeviceProfiles.isMoondropBtDevice("Block"))
+        assertTrue(DeviceProfiles.isMoondropBtDevice("MOONDROP Block"))
+        assertFalse(DeviceProfiles.isMoondropBtDevice("Ad Block"))
+    }
 }

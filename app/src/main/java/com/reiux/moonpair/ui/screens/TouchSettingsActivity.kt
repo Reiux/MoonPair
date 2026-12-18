@@ -147,6 +147,7 @@ import com.reiux.moonpair.ui.components.ThemedSubScreenTopBar
 import com.reiux.moonpair.ui.components.earbudColorFilterFor
 import com.reiux.moonpair.ui.components.hyperOsScrollPhysics
 import com.reiux.moonpair.ui.theme.ApplyDeskModeDialogGravity
+import com.reiux.moonpair.ui.theme.DeskAwareWindowDialog
 import com.reiux.moonpair.ui.theme.EdgeToEdgeDialogProperties
 import com.reiux.moonpair.ui.theme.adaptiveEdgeToEdgeDialogModifier
 import com.reiux.moonpair.ui.theme.DotoDisplayFamily
@@ -288,6 +289,8 @@ internal fun TouchSettingsScreen(
         earbudColorFilterFor(state.deviceName, state.earbudColorCode, appSettings.dotsColorway)
     }
 
+    var showResetConfirm by remember { mutableStateOf(false) }
+
     fun performReset() {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         hasEdited = false
@@ -329,7 +332,7 @@ internal fun TouchSettingsScreen(
                         when (style) {
                             AppThemeStyle.EXPRESSIVE -> {
                                 IconButton(
-                                    onClick = ::performReset,
+                                    onClick = { showResetConfirm = true },
                                     shapes = IconButtonDefaults.shapes(),
                                 ) {
                                     Icon(
@@ -340,7 +343,7 @@ internal fun TouchSettingsScreen(
                                 }
                             }
                             AppThemeStyle.HYPEROS -> {
-                                MiuixIconButton(onClick = ::performReset) {
+                                MiuixIconButton(onClick = { showResetConfirm = true }) {
                                     Icon(
                                         imageVector = Icons.Rounded.RestartAlt,
                                         contentDescription = stringResource(R.string.touch_reset_default),
@@ -349,14 +352,21 @@ internal fun TouchSettingsScreen(
                                 }
                             }
                             AppThemeStyle.MONOLITH -> {
-                                Surface(
-                                    onClick = ::performReset,
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color.Transparent,
-                                    border = BorderStroke(1.dp, tokens.border),
-                                    modifier = Modifier.size(38.dp),
+                                val resetShape = RoundedCornerShape(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(resetShape)
+                                        .clickable { showResetConfirm = true },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(resetShape)
+                                            .border(1.dp, tokens.border, resetShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.RestartAlt,
                                             contentDescription = stringResource(R.string.touch_reset_default),
@@ -367,14 +377,22 @@ internal fun TouchSettingsScreen(
                                 }
                             }
                             AppThemeStyle.STUDIO -> {
-                                Surface(
-                                    onClick = ::performReset,
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = tokens.glass,
-                                    border = BorderStroke(0.5.dp, tokens.border),
-                                    modifier = Modifier.size(38.dp),
+                                val resetShape = RoundedCornerShape(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(resetShape)
+                                        .clickable { showResetConfirm = true },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(resetShape)
+                                            .background(tokens.glass)
+                                            .border(0.5.dp, tokens.border, resetShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.RestartAlt,
                                             contentDescription = stringResource(R.string.touch_reset_default),
@@ -410,26 +428,11 @@ internal fun TouchSettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (isExpressive) {
-                                FilledTonalButton(
-                                    onClick = ::performReset,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.touch_reset_default),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                                 Button(
                                     onClick = ::performApply,
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
                                     Icon(
@@ -442,132 +445,17 @@ internal fun TouchSettingsScreen(
                                         text = stringResource(R.string.action_apply),
                                         style = MaterialTheme.typography.labelLargeEmphasized,
                                         textAlign = TextAlign.Center,
-                                        maxLines = 2,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            } else if (posture.isCompactWidth) {
-                                val resetLabel = stringResource(R.string.touch_reset_default)
-                                val applyLabel = stringResource(R.string.action_apply)
-                                if (isHyperOs) {
-                                    MiuixButton(
-                                        onClick = ::performReset,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 44.dp),
-                                        cornerRadius = 16.dp,
-                                        minHeight = 44.dp,
-                                        colors = MiuixButtonDefaults.buttonColors(),
-                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    ) {
-                                        Text(
-                                            text = resetLabel,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = tokens.fgPrimary,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    MiuixButton(
-                                        onClick = ::performApply,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 44.dp),
-                                        cornerRadius = 16.dp,
-                                        minHeight = 44.dp,
-                                        colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = tokens.accentOn,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = applyLabel,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = tokens.accentOn,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                } else {
-                                    Surface(
-                                        onClick = ::performReset,
-                                        shape = RoundedCornerShape(if (isMonolith) 10.dp else 12.dp),
-                                        color = if (isMonolith) Color.Transparent else tokens.cardElevated,
-                                        border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 44.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = if (isMonolith) resetLabel.uppercase() else resetLabel,
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else PlusJakartaSansFamily,
-                                                    fontWeight = if (isMonolith) FontWeight.Bold else FontWeight.SemiBold,
-                                                ),
-                                                color = tokens.fgPrimary,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = ::performApply,
-                                        shape = RoundedCornerShape(if (isMonolith) 10.dp else 12.dp),
-                                        color = if (isMonolith) Color(0xFFD71921) else tokens.accent,
-                                        border = if (isMonolith) null else BorderStroke(0.75.dp, tokens.accentBright.copy(alpha = 0.45f)),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 44.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = if (isMonolith) Color.White else tokens.accentOn,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isMonolith) applyLabel.uppercase() else applyLabel,
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else PlusJakartaSansFamily,
-                                                    fontWeight = if (isMonolith) FontWeight.Bold else FontWeight.SemiBold,
-                                                ),
-                                                color = if (isMonolith) Color.White else tokens.accentOn,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
                             } else {
-                                ThemedSecondaryButton(
-                                    text = stringResource(R.string.touch_reset_default),
-                                    onClick = ::performReset,
-                                    modifier = Modifier.weight(1f),
-                                )
                                 ThemedPrimaryButton(
                                     text = stringResource(R.string.action_apply),
                                     onClick = ::performApply,
                                     icon = Icons.Rounded.Check,
-                                    modifier = Modifier.weight(1f),
+                                    height = 48.dp,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -1421,6 +1309,209 @@ internal fun TouchSettingsScreen(
             onDismiss = { editingModernSlot = null },
         )
     }
+
+    // Reset-to-default confirmation dialog (guards against accidental instant hardware write)
+    TouchResetConfirmDialog(
+        show = showResetConfirm,
+        onDismiss = { showResetConfirm = false },
+        onConfirm = {
+            showResetConfirm = false
+            performReset()
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TouchResetConfirmDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val style = MoondropDesign.style
+    val tokens = MoondropDesign.tokens
+    val posture = LocalWindowPosture.current
+    val title = stringResource(R.string.touch_reset_confirm_title)
+    val body = stringResource(R.string.touch_reset_confirm_body)
+
+    if (style == AppThemeStyle.HYPEROS) {
+        DeskAwareWindowDialog(
+            show = show,
+            title = title,
+            summary = body,
+            onDismissRequest = onDismiss,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MiuixButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 16.dp,
+                    minHeight = 48.dp,
+                    colors = MiuixButtonDefaults.buttonColors(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.fgPrimary,
+                    )
+                }
+                MiuixButton(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 16.dp,
+                    minHeight = 48.dp,
+                    colors = MiuixButtonDefaults.buttonColors(color = tokens.batteryLow),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_reset),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    if (!show) return
+
+    if (style == AppThemeStyle.EXPRESSIVE) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            properties = EdgeToEdgeDialogProperties,
+            modifier = adaptiveEdgeToEdgeDialogModifier(maxWidth = 460.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            icon = if (posture.isTabletopPosture) null else {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    textAlign = TextAlign.Center,
+                )
+            },
+            text = {
+                ApplyDeskModeDialogGravity()
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            dismissButton = {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirm,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_reset))
+                }
+            },
+        )
+    } else {
+        val isMonolith = style == AppThemeStyle.MONOLITH
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = EdgeToEdgeDialogProperties,
+        ) {
+            ApplyDeskModeDialogGravity()
+            Surface(
+                shape = RoundedCornerShape(if (isMonolith) 14.dp else 18.dp),
+                color = tokens.cardElevated,
+                tonalElevation = 0.dp,
+                border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
+                modifier = adaptiveEdgeToEdgeDialogModifier(maxWidth = 440.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = if (isMonolith) title.uppercase() else title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = if (isMonolith) DotoDisplayFamily else PlusJakartaSansFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = tokens.fgPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    ThemedDivider()
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.fgSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ThemedSecondaryButton(
+                            text = stringResource(R.string.action_cancel),
+                            onClick = onDismiss,
+                            height = 48.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val resetBtnShape = RoundedCornerShape(if (isMonolith) 10.dp else 12.dp)
+                        Surface(
+                            onClick = onConfirm,
+                            shape = resetBtnShape,
+                            color = tokens.batteryLow,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(resetBtnShape),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (isMonolith) stringResource(R.string.action_reset).uppercase() else stringResource(R.string.action_reset),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else PlusJakartaSansFamily,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -1505,7 +1596,9 @@ private fun TouchOptionPickerDialog(
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(itemShape),
                         ) {
                             Row(
                                 modifier = Modifier

@@ -57,16 +57,6 @@ class AdvancedSettingsActivity : ComponentActivity() {
                             }
                         }
                     },
-                    onToggleSimulateEchoA = { enabled ->
-                        if (BuildConfig.DEBUG) {
-                            if (enabled) AppPreferences.setSimulateNoDevices(this, false)
-                            AppPreferences.setSimulateEchoA(this, enabled)
-                            MoondropProtocolClient.refreshKnownDevices(this)
-                            if (enabled) {
-                                MoondropProtocolClient.switchToDevice(this, MoondropStateStore.SIM_ECHO_A_MAC)
-                            }
-                        }
-                    },
                     onToggleSimulateOfficialUsbDacs = { enabled ->
                         if (BuildConfig.DEBUG) {
                             if (enabled) AppPreferences.setSimulateNoDevices(this, false)
@@ -82,7 +72,6 @@ class AdvancedSettingsActivity : ComponentActivity() {
                             if (enabled) {
                                 AppPreferences.setSimulateSecondEarbud(this, false)
                                 AppPreferences.setSimulateOtherEarbuds(this, false)
-                                AppPreferences.setSimulateEchoA(this, false)
                                 AppPreferences.setSimulateOfficialUsbDacs(this, false)
                             }
                             AppPreferences.setSimulateNoDevices(this, enabled)

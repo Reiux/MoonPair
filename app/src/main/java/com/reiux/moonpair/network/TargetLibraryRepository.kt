@@ -628,6 +628,23 @@ object TargetLibraryRepository {
             URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
         }
 
+    fun getCachedCurve(id: String): MeasuredCurve? = synchronized(curveCache) {
+        curveCache[id]
+    }
+
+    suspend fun loadCurveById(
+        id: String,
+        entries: List<TargetLibraryEntry> = emptyList(),
+        activeLocale: Locale? = null,
+    ): MeasuredCurve? {
+        getCachedCurve(id)?.let { return it }
+        val entry = entries.firstOrNull { it.id == id }
+            ?: builtInReferenceTargets().firstOrNull { it.id == id }
+            ?: fetchCatalog(forceRefresh = false, activeLocale = activeLocale).entries.firstOrNull { it.id == id }
+            ?: return null
+        return loadCurve(entry)
+    }
+
     suspend fun loadCurve(entry: TargetLibraryEntry): MeasuredCurve? = withContext(Dispatchers.IO) {
         synchronized(curveCache) {
             curveCache[entry.id]?.let { return@withContext it }
