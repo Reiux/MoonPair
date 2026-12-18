@@ -94,13 +94,31 @@ internal fun SoundStudioRoute(
         loadCatalog(force = false)
     }
 
-    LaunchedEffect(state.deviceName, state.isUsbDevice, state.isConnected) {
-        val profile = DeviceProfiles.resolve(state.deviceName)
-        val path = profile.originalCurvePath
-        originalCurve = if (!path.isNullOrBlank()) {
-            TargetLibraryRepository.loadOriginalModelCurve(profile.displayModel, path)
+    LaunchedEffect(
+        state.deviceName,
+        state.macAddress,
+        state.isUsbDevice,
+        state.isConnected,
+        settings.customFrCurves,
+        settings.activeRigIdByDac,
+    ) {
+        val activeKey = if (state.isUsbDevice) {
+            com.reiux.moonpair.usb.UsbEchoAClient.currentStableDacKey() ?: state.macAddress
         } else {
-            null
+            state.macAddress
+        }
+        val activeRigId = if (state.isUsbDevice) settings.activeRigIdByDac[activeKey] else null
+        val customFr = AppPreferences.resolveCustomFrFor(activeKey, activeRigId)
+        if (customFr != null) {
+            originalCurve = customFr.toMeasuredCurve()
+        } else {
+            val profile = DeviceProfiles.resolve(state.deviceName)
+            val path = profile.originalCurvePath
+            originalCurve = if (!path.isNullOrBlank()) {
+                TargetLibraryRepository.loadOriginalModelCurve(profile.displayModel, path)
+            } else {
+                null
+            }
         }
     }
 

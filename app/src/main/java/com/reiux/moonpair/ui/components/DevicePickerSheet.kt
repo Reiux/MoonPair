@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -424,12 +423,13 @@ fun DevicePickerBottomSheet(
                                 )
                             }
                             if (query.isNotEmpty()) {
+                                val clearShape = RoundedCornerShape(8.dp)
                                 Surface(
                                     onClick = { query = "" },
-                                    shape = RoundedCornerShape(if (isMonolith) 8.dp else 8.dp),
+                                    shape = clearShape,
                                     color = if (isMonolith) Color.Transparent else tokens.glass,
                                     border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(36.dp).clip(clearShape),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -550,7 +550,7 @@ fun DevicePickerBottomSheet(
                                             MaterialTheme.colorScheme.surfaceContainer
                                         },
                                         border = null,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().clip(rowShape),
                                     ) {
                                         DevicePickerRow(
                                             dev = dev,
@@ -582,7 +582,7 @@ fun DevicePickerBottomSheet(
                                     isStudio -> BorderStroke(if (isSelected) 0.75.dp else 0.5.dp, if (isSelected) tokens.accent else tokens.border)
                                     else -> null
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().clip(rowShape),
                             ) {
                                 DevicePickerRow(
                                     dev = dev,
@@ -635,19 +635,7 @@ fun DevicePickerBottomSheet(
             sheetState = sheetState,
             sheetMaxWidth = posture.adaptiveSheetMaxWidth(620.dp),
             contentWindowInsets = { adaptiveSheetWindowInsets(620) },
-            dragHandle = {
-                if (isExpressive) {
-                    BottomSheetDefaults.DragHandle()
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 12.dp, bottom = 6.dp)
-                            .width(if (isMonolith) 32.dp else 36.dp)
-                            .height(if (isStudio) 1.dp else 2.dp)
-                            .background(tokens.border),
-                    )
-                }
-            },
+            dragHandle = null,
             shape = when (style) {
                 AppThemeStyle.MONOLITH -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
                 AppThemeStyle.STUDIO -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
@@ -656,7 +644,7 @@ fun DevicePickerBottomSheet(
             containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else tokens.canvas,
             contentColor = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
@@ -673,8 +661,9 @@ fun DevicePickerBottomSheet(
                         },
                     )
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
             ) {
+                ThemedSheetDragHandle()
                 sheetContent()
             }
         }

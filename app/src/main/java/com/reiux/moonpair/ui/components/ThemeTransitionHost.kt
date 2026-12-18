@@ -43,11 +43,13 @@ import com.reiux.moonpair.ui.components.transitions.drawHyperOsSquircleReveal
 import com.reiux.moonpair.ui.components.transitions.drawMonolithMatrixReveal
 import com.reiux.moonpair.ui.components.transitions.drawStudioAccentIrisReveal
 import com.reiux.moonpair.ui.theme.ColorSpecEngine
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -182,6 +184,8 @@ fun ThemeTransitionHost(
     val settings by AppPreferences.settings.collectAsState()
 
     var activeTransition by remember { mutableStateOf<ActiveThemeTransition?>(null) }
+    var capturePending by remember { mutableStateOf(false) }
+    var pendingCaptureSignal by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     val progress = remember { Animatable(0f) }
     val incomingScale = remember { Animatable(1f) }
     var runningJob by remember { mutableStateOf<Job?>(null) }
@@ -197,8 +201,10 @@ fun ThemeTransitionHost(
             } catch (_: Throwable) {
                 1f
             }
-            if (animScale <= 0f) {
+            if (animScale <= 0f || AppPreferences.settings.value.liteVisualEffects) {
                 runningJob?.cancel()
+                capturePending = false
+                pendingCaptureSignal = null
                 activeTransition = null
                 onCommit()
                 return@ThemeTransitionController
@@ -206,10 +212,17 @@ fun ThemeTransitionHost(
 
             runningJob?.cancel()
             runningJob = scope.launch {
+                val ready = CompletableDeferred<Unit>()
+                pendingCaptureSignal = ready
+                capturePending = true
                 val snapshot = try {
+                    withTimeoutOrNull(180L) { ready.await() }
                     graphicsLayer.toImageBitmap()
                 } catch (_: Throwable) {
                     null
+                } finally {
+                    capturePending = false
+                    pendingCaptureSignal = null
                 }
                 if (snapshot == null || snapshot.width <= 0 || snapshot.height <= 0) {
                     activeTransition = null
@@ -378,34 +391,37 @@ fun ThemeTransitionHost(
                     }
                 },
         ) {
-            val scale = incomingScale.value
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val scale = incomingScale.value
                         scaleX = scale
                         scaleY = scale
                     }
-                    .drawWithContent {
-                        graphicsLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(graphicsLayer)
-                    },
+                    .then(
+                        if (capturePending) {
+                            Modifier.drawWithContent {
+                                graphicsLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(graphicsLayer)
+                                pendingCaptureSignal?.complete(Unit)
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 content()
             }
 
             if (transition != null) {
-                val p = progress.value.coerceIn(0f, 1f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val p = progress.value.coerceIn(0f, 1f)
                     val widthDiff = abs(size.width.roundToInt() - transition.oldFrame.width)
                     val heightDiff = abs(size.height.roundToInt() - transition.oldFrame.height)
                     if (widthDiff > 8 || heightDiff > 8) {
-                        runningJob?.cancel()
-                        if (activeTransition === transition) {
-                            activeTransition = null
-                        }
                         return@Canvas
                     }
                     when (transition.kind) {

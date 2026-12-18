@@ -93,6 +93,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -180,6 +181,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -249,6 +254,7 @@ import com.reiux.moonpair.ui.components.ThemedPrimaryButton
 import com.reiux.moonpair.ui.components.ThemedSecondaryButton
 import com.reiux.moonpair.ui.components.ThemedSectionHeader
 import com.reiux.moonpair.ui.components.ThemedSegmentedOptions
+import com.reiux.moonpair.ui.components.ThemedSelectableChip
 import com.reiux.moonpair.ui.components.ThemedSlider
 import com.reiux.moonpair.ui.components.ThemedSpinner
 import com.reiux.moonpair.ui.components.hyperOsScrollPhysics
@@ -402,6 +408,7 @@ class MainActivity : ComponentActivity() {
         }
 
         handleUsbLaunchIntent(intent)
+        handleRecipeLaunchIntent(intent)
 
         setContent {
             ThemeTransitionHost {
@@ -416,6 +423,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUsbLaunchIntent(intent)
+        handleRecipeLaunchIntent(intent)
+    }
+
+    private fun handleRecipeLaunchIntent(intent: Intent?) {
+        val uriStr = intent?.dataString ?: return
+        val decoded = com.reiux.moonpair.bluetooth.TuningRecipeCodec.decode(uriStr) ?: return
+        pendingIncomingRecipe.value = decoded
+    }
+
+    companion object {
+        internal val pendingIncomingRecipe = kotlinx.coroutines.flow.MutableStateFlow<com.reiux.moonpair.bluetooth.TuningRecipeV1?>(null)
     }
 
     private fun handleUsbLaunchIntent(intent: Intent?) {
@@ -537,6 +555,7 @@ private fun MoonPairRootHost() {
                 onSelectThemeMode = { AppPreferences.setThemeMode(context, it) },
                 onToggleAmoledDark = { AppPreferences.setAmoledDark(context, it) },
                 onToggleFloatingNavBar = { AppPreferences.setHyperOsFloatingNavBar(context, it) },
+                onToggleLiteVisualEffects = { AppPreferences.setLiteVisualEffects(context, it) },
                 onToggleDynamicColor = { AppPreferences.setUseDynamicColor(context, it) },
                 onToggleHyperOsMonet = { AppPreferences.setUseHyperOsMonet(context, it) },
                 onSelectColorSpec = { AppPreferences.setColorSpec(context, it) },
@@ -565,16 +584,6 @@ private fun MoonPairRootHost() {
                         }
                     }
                 },
-                onToggleSimulateEchoA = { enabled ->
-                    if (BuildConfig.DEBUG) {
-                        if (enabled) AppPreferences.setSimulateNoDevices(context, false)
-                        AppPreferences.setSimulateEchoA(context, enabled)
-                        MoondropProtocolClient.refreshKnownDevices(context)
-                        if (enabled) {
-                            MoondropProtocolClient.switchToDevice(context, MoondropStateStore.SIM_ECHO_A_MAC)
-                        }
-                    }
-                },
                 onToggleSimulateOfficialUsbDacs = { enabled ->
                     if (BuildConfig.DEBUG) {
                         if (enabled) AppPreferences.setSimulateNoDevices(context, false)
@@ -590,7 +599,6 @@ private fun MoonPairRootHost() {
                         if (enabled) {
                             AppPreferences.setSimulateSecondEarbud(context, false)
                             AppPreferences.setSimulateOtherEarbuds(context, false)
-                            AppPreferences.setSimulateEchoA(context, false)
                             AppPreferences.setSimulateOfficialUsbDacs(context, false)
                         }
                         AppPreferences.setSimulateNoDevices(context, enabled)
@@ -631,6 +639,9 @@ private fun MoonPairApp(
 
     var currentTab by rememberSaveable { mutableStateOf(HomeTab.DEVICE) }
     var originalCurve by remember { mutableStateOf<MeasuredCurve?>(null) }
+    var activeTargetCurve by remember {
+        mutableStateOf(settings.lastTargetId?.let { TargetLibraryRepository.getCachedCurve(it) })
+    }
     var showDevicePickerSheet by rememberSaveable { mutableStateOf(false) }
 
     // Pre-warm / re-localize the Target Response Library cache whenever app or system language changes
@@ -642,14 +653,67 @@ private fun MoonPairApp(
         )
     }
 
-    LaunchedEffect(state.deviceName, state.isUsbDevice, state.isConnected) {
-        val profile = DeviceProfiles.resolve(state.deviceName)
-        val path = profile.originalCurvePath
-        originalCurve = if (!path.isNullOrBlank()) {
-            TargetLibraryRepository.loadOriginalModelCurve(profile.displayModel, path)
+    LaunchedEffect(settings.lastTargetId, settings.appLanguage, configLocaleTag) {
+        val targetId = settings.lastTargetId
+        if (targetId == null) {
+            activeTargetCurve = null
         } else {
-            null
+            val cached = TargetLibraryRepository.getCachedCurve(targetId)
+            if (cached != null) {
+                activeTargetCurve = cached
+            } else {
+                activeTargetCurve = TargetLibraryRepository.loadCurveById(
+                    id = targetId,
+                    activeLocale = LocaleHelper.resolveActiveLocale(context),
+                )
+            }
         }
+    }
+
+    LaunchedEffect(
+        state.deviceName,
+        state.macAddress,
+        state.isUsbDevice,
+        state.isConnected,
+        settings.customFrCurves,
+        settings.activeRigIdByDac,
+    ) {
+        val activeKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+        val activeRigId = if (state.isUsbDevice) settings.activeRigIdByDac[activeKey] else null
+        val customFr = AppPreferences.resolveCustomFrFor(activeKey, activeRigId)
+        if (customFr != null) {
+            originalCurve = customFr.toMeasuredCurve()
+        } else {
+            val profile = DeviceProfiles.resolve(state.deviceName)
+            val path = profile.originalCurvePath
+            originalCurve = if (!path.isNullOrBlank()) {
+                TargetLibraryRepository.loadOriginalModelCurve(profile.displayModel, path)
+            } else {
+                null
+            }
+        }
+    }
+
+    val incomingDeepLinkRecipe by MainActivity.pendingIncomingRecipe.collectAsState()
+    var lastIncomingRecipe by remember { mutableStateOf<com.reiux.moonpair.bluetooth.TuningRecipeV1?>(null) }
+    if (incomingDeepLinkRecipe != null) lastIncomingRecipe = incomingDeepLinkRecipe
+    val activeDeepLinkRecipe = incomingDeepLinkRecipe ?: lastIncomingRecipe
+    if (activeDeepLinkRecipe != null) {
+        val activeKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+        val activeRigId = if (state.isUsbDevice) settings.activeRigIdByDac[activeKey] else null
+        com.reiux.moonpair.ui.components.ImportTuningRecipeSheet(
+            show = incomingDeepLinkRecipe != null,
+            initialRecipe = activeDeepLinkRecipe,
+            state = state,
+            activeCustomFr = AppPreferences.resolveCustomFrFor(activeKey, activeRigId),
+            onPreviewProfile = { MoondropProtocolClient.previewEqProfile(it, persistToCache = false) },
+            onSaveAndApply = { name, profile ->
+                AppPreferences.saveCustomEqPreset(context, name, profile, sourceDevice = state.deviceName)
+                if (state.isConnected) MoondropProtocolClient.applyEqProfile(profile)
+                EqPresetTileService.requestRefresh(context)
+            },
+            onDismiss = { MainActivity.pendingIncomingRecipe.value = null },
+        )
     }
 
     val bluetoothPermissions = remember {
@@ -675,8 +739,15 @@ private fun MoonPairApp(
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun checkBackgroundRestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        return am?.isBackgroundRestricted == true
+    }
+
     var hasBluetoothPermissions by remember { mutableStateOf(checkBluetoothPermissions()) }
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var isBackgroundRestricted by remember { mutableStateOf(checkBackgroundRestricted()) }
 
     // Auto-sync battery & earbud status every time the app resumes or returns from background!
     DisposableEffect(lifecycleOwner) {
@@ -685,7 +756,15 @@ private fun MoonPairApp(
                 val granted = checkBluetoothPermissions()
                 hasBluetoothPermissions = granted
                 hasOverlayPermission = Settings.canDrawOverlays(context)
+                isBackgroundRestricted = checkBackgroundRestricted()
                 if (granted) {
+                    val curSettings = AppPreferences.settings.value
+                    if (curSettings.onboardingCompleted &&
+                        curSettings.backgroundMonitorEnabled &&
+                        !MoondropStateStore.state.value.isMonitoring
+                    ) {
+                        BluetoothMonitorService.start(context)
+                    }
                     MoondropProtocolClient.refreshStatusNow(
                         context = context,
                         userInitiated = false,
@@ -712,7 +791,9 @@ private fun MoonPairApp(
     ) { _ ->
         hasBluetoothPermissions = checkBluetoothPermissions()
         if (hasBluetoothPermissions) {
-            BluetoothMonitorService.start(context)
+            if (AppPreferences.settings.value.backgroundMonitorEnabled) {
+                BluetoothMonitorService.start(context)
+            }
             scanPairedMoondrop(context)
         }
     }
@@ -724,7 +805,7 @@ private fun MoonPairApp(
     val tokens = MoondropDesign.tokens
     val miuixScrollBehavior = if (style == AppThemeStyle.HYPEROS) MiuixScrollBehavior() else null
     val canvasColor = tokens.canvas
-    val pageBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val pageBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !settings.liteVisualEffects) {
         rememberLayerBackdrop {
             drawRect(canvasColor)
             drawContent()
@@ -736,8 +817,7 @@ private fun MoonPairApp(
     // and tablets alike whenever enabled on Android 13+; use the side rail when disabled or in other themes.
     val useHyperOsFloatingBottomBar = style == AppThemeStyle.HYPEROS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        settings.hyperOsFloatingNavBar &&
-        pageBackdrop != null
+        settings.hyperOsFloatingNavBar
     val isWideLayout = posture.showNavigationRail && !useHyperOsFloatingBottomBar
 
     val navTabMeta = listOf(
@@ -902,6 +982,10 @@ private fun MoonPairApp(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Tab
+                                                    this.selected = selected
+                                                }
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null,
@@ -920,7 +1004,7 @@ private fun MoonPairApp(
                                             ) {
                                                 Icon(
                                                     imageVector = icon,
-                                                    contentDescription = label,
+                                                    contentDescription = null,
                                                     tint = fgTint,
                                                     modifier = Modifier.size(21.dp),
                                                 )
@@ -978,6 +1062,10 @@ private fun MoonPairApp(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Tab
+                                                    this.selected = selected
+                                                }
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null,
@@ -1000,7 +1088,7 @@ private fun MoonPairApp(
                                             ) {
                                                 Icon(
                                                     imageVector = icon,
-                                                    contentDescription = label,
+                                                    contentDescription = null,
                                                     tint = fg,
                                                     modifier = Modifier.size(19.dp),
                                                 )
@@ -1276,15 +1364,17 @@ private fun MoonPairApp(
                                             )
                                         }
                                     } else {
+                                        val snackActionShape = when (style) {
+                                            AppThemeStyle.HYPEROS -> miuixShape(12.dp)
+                                            AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
+                                            AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
+                                            AppThemeStyle.EXPRESSIVE -> CircleShape
+                                        }
                                         Surface(
                                             onClick = { data.performAction() },
-                                            shape = when (style) {
-                                                AppThemeStyle.HYPEROS -> miuixShape(12.dp)
-                                                AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
-                                                AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
-                                                AppThemeStyle.EXPRESSIVE -> CircleShape
-                                            },
+                                            shape = snackActionShape,
                                             color = tokens.accent,
+                                            modifier = Modifier.clip(snackActionShape),
                                         ) {
                                             Text(
                                                 text = if (style == AppThemeStyle.MONOLITH) actionLabel.uppercase() else actionLabel,
@@ -1600,19 +1690,27 @@ private fun MoonPairApp(
                                         .padding(end = 8.dp),
                                 )
                                 if (currentTab == HomeTab.DEVICE) {
+                                    val studioActionShape = RoundedCornerShape(10.dp)
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         if (state.knownDevices.size > 1) {
-                                            Surface(
-                                                onClick = { showDevicePickerSheet = true },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = tokens.glass,
-                                                border = BorderStroke(0.5.dp, tokens.border),
-                                                modifier = Modifier.size(34.dp),
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(studioActionShape)
+                                                    .clickable { showDevicePickerSheet = true },
+                                                contentAlignment = Alignment.Center,
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(studioActionShape)
+                                                        .background(tokens.glass)
+                                                        .border(0.5.dp, tokens.border, studioActionShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
                                                     BadgedDevicesIcon(
                                                         deviceCount = state.knownDevices.size,
                                                         tint = tokens.fgPrimary,
@@ -1622,14 +1720,21 @@ private fun MoonPairApp(
                                             }
                                         }
                                         if (BuildConfig.DEBUG && state.hasActiveDevice) {
-                                            Surface(
-                                                onClick = previewPopupAction,
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = tokens.glass,
-                                                border = BorderStroke(0.5.dp, tokens.border),
-                                                modifier = Modifier.size(34.dp),
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(studioActionShape)
+                                                    .clickable(onClick = previewPopupAction),
+                                                contentAlignment = Alignment.Center,
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(studioActionShape)
+                                                        .background(tokens.glass)
+                                                        .border(0.5.dp, tokens.border, studioActionShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                                         contentDescription = stringResource(R.string.device_preview_popup),
@@ -1639,15 +1744,21 @@ private fun MoonPairApp(
                                                 }
                                             }
                                         }
-                                        Surface(
-                                            onClick = refreshDeviceAction,
-                                            enabled = !state.isRefreshing,
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = tokens.glass,
-                                            border = BorderStroke(0.5.dp, tokens.border),
-                                            modifier = Modifier.size(34.dp),
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(studioActionShape)
+                                                .clickable(enabled = !state.isRefreshing, onClick = refreshDeviceAction),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(studioActionShape)
+                                                    .background(tokens.glass)
+                                                    .border(0.5.dp, tokens.border, studioActionShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
                                                 if (state.isRefreshing) {
                                                     ThemedSpinner(size = 16.dp)
                                                 } else {
@@ -1658,22 +1769,6 @@ private fun MoonPairApp(
                                                         modifier = Modifier.size(18.dp),
                                                     )
                                                 }
-                                            }
-                                        }
-                                        Surface(
-                                            onClick = { currentTab = HomeTab.SETTINGS },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = tokens.glass,
-                                            border = BorderStroke(0.5.dp, tokens.border),
-                                            modifier = Modifier.size(34.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Settings,
-                                                    contentDescription = stringResource(R.string.tab_settings),
-                                                    tint = tokens.fgPrimary,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
                                             }
                                         }
                                     }
@@ -1734,19 +1829,27 @@ private fun MoonPairApp(
                                         )
                                     }
                                     if (currentTab == HomeTab.DEVICE) {
+                                        val monoActionShape = RoundedCornerShape(8.dp)
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             if (state.knownDevices.size > 1) {
-                                                Surface(
-                                                    onClick = { showDevicePickerSheet = true },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = tokens.card,
-                                                    border = BorderStroke(1.dp, tokens.border),
-                                                    modifier = Modifier.size(34.dp),
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(monoActionShape)
+                                                        .clickable { showDevicePickerSheet = true },
+                                                    contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Box(contentAlignment = Alignment.Center) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(monoActionShape)
+                                                            .background(tokens.card)
+                                                            .border(1.dp, tokens.border, monoActionShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
                                                         BadgedDevicesIcon(
                                                             deviceCount = state.knownDevices.size,
                                                             tint = tokens.fgPrimary,
@@ -1756,14 +1859,21 @@ private fun MoonPairApp(
                                                 }
                                             }
                                             if (BuildConfig.DEBUG && state.hasActiveDevice) {
-                                                Surface(
-                                                    onClick = previewPopupAction,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = tokens.card,
-                                                    border = BorderStroke(1.dp, tokens.border),
-                                                    modifier = Modifier.size(34.dp),
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(monoActionShape)
+                                                        .clickable(onClick = previewPopupAction),
+                                                    contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Box(contentAlignment = Alignment.Center) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(monoActionShape)
+                                                            .background(tokens.card)
+                                                            .border(1.dp, tokens.border, monoActionShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
                                                         Icon(
                                                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                                             contentDescription = stringResource(R.string.device_preview_popup),
@@ -1773,15 +1883,21 @@ private fun MoonPairApp(
                                                     }
                                                 }
                                             }
-                                            Surface(
-                                                onClick = refreshDeviceAction,
-                                                enabled = !state.isRefreshing,
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = tokens.card,
-                                                border = BorderStroke(1.dp, tokens.border),
-                                                modifier = Modifier.size(34.dp),
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(monoActionShape)
+                                                    .clickable(enabled = !state.isRefreshing, onClick = refreshDeviceAction),
+                                                contentAlignment = Alignment.Center,
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(monoActionShape)
+                                                        .background(tokens.card)
+                                                        .border(1.dp, tokens.border, monoActionShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
                                                     if (state.isRefreshing) {
                                                         ThemedSpinner(size = 16.dp)
                                                     } else {
@@ -1792,22 +1908,6 @@ private fun MoonPairApp(
                                                             modifier = Modifier.size(17.dp),
                                                         )
                                                     }
-                                                }
-                                            }
-                                            Surface(
-                                                onClick = { currentTab = HomeTab.SETTINGS },
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = tokens.card,
-                                                border = BorderStroke(1.dp, tokens.border),
-                                                modifier = Modifier.size(34.dp),
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Settings,
-                                                        contentDescription = stringResource(R.string.tab_settings),
-                                                        tint = tokens.fgPrimary,
-                                                        modifier = Modifier.size(17.dp),
-                                                    )
                                                 }
                                             }
                                         }
@@ -1923,6 +2023,10 @@ private fun MoonPairApp(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight()
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Tab
+                                                        this.selected = selected
+                                                    }
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication = null,
@@ -1944,7 +2048,7 @@ private fun MoonPairApp(
                                                 ) {
                                                     Icon(
                                                         imageVector = icon,
-                                                        contentDescription = label,
+                                                        contentDescription = if (posture.isFlipCover) label else null,
                                                         tint = iconTint,
                                                         modifier = Modifier.size(19.dp),
                                                     )
@@ -1992,6 +2096,10 @@ private fun MoonPairApp(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight()
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Tab
+                                                        this.selected = selected
+                                                    }
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication = null,
@@ -2008,7 +2116,7 @@ private fun MoonPairApp(
                                                 )
                                                 Icon(
                                                     imageVector = icon,
-                                                    contentDescription = label,
+                                                    contentDescription = if (posture.isFlipCover) label else null,
                                                     tint = iconTint,
                                                     modifier = Modifier.size(19.dp),
                                                 )
@@ -2033,14 +2141,15 @@ private fun MoonPairApp(
                 },
             ) { innerPadding ->
                 val layoutDirection = LocalLayoutDirection.current
-                val captureBackdrop = !isWideLayout &&
+                val useFloatingNavOverlay = !isWideLayout &&
                     style == AppThemeStyle.HYPEROS &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     settings.hyperOsFloatingNavBar
+                val captureBackdrop = useFloatingNavOverlay && pageBackdrop != null
                 val contentCutoutInsets = WindowInsets.safeDrawing.only(
                     if (isWideLayout) WindowInsetsSides.End else WindowInsetsSides.Horizontal,
                 )
-                val contentPaddingModifier = if (captureBackdrop) {
+                val contentPaddingModifier = if (useFloatingNavOverlay) {
                     Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(contentCutoutInsets)
@@ -2050,7 +2159,7 @@ private fun MoonPairApp(
                             end = innerPadding.calculateEndPadding(layoutDirection),
                             bottom = 0.dp,
                         )
-                        .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+                        .then(if (captureBackdrop && pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                 } else {
                     Modifier
                         .fillMaxSize()
@@ -2059,27 +2168,33 @@ private fun MoonPairApp(
                 }
                 val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val listBottomPadding = when {
-                    captureBackdrop -> navBarBottomPadding + 94.dp
+                    useFloatingNavOverlay -> navBarBottomPadding + 94.dp
                     isWideLayout -> navBarBottomPadding + 12.dp
                     else -> 12.dp
                 }
+                val useLiteTabTransition = settings.liteVisualEffects || LocalReducedMotion.current
                 AnimatedContent(
                     targetState = currentTab,
                     transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        val slideIn = slideInHorizontally(
-                            animationSpec = motionScheme.defaultSpatialSpec(),
-                            initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 },
-                        )
-                        val slideOut = slideOutHorizontally(
-                            animationSpec = motionScheme.fastSpatialSpec(),
-                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 6 else fullWidth / 6 },
-                        )
-                        (slideIn + scaleIn(
-                            initialScale = 0.96f,
-                            animationSpec = motionScheme.defaultSpatialSpec(),
-                        ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec())) togetherWith
-                            (slideOut + fadeOut(animationSpec = motionScheme.fastEffectsSpec()))
+                        if (useLiteTabTransition) {
+                            fadeIn(animationSpec = tween(durationMillis = 120)) togetherWith
+                                fadeOut(animationSpec = tween(durationMillis = 90))
+                        } else {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val slideIn = slideInHorizontally(
+                                animationSpec = motionScheme.defaultSpatialSpec(),
+                                initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 },
+                            )
+                            val slideOut = slideOutHorizontally(
+                                animationSpec = motionScheme.fastSpatialSpec(),
+                                targetOffsetX = { fullWidth -> if (forward) -fullWidth / 6 else fullWidth / 6 },
+                            )
+                            (slideIn + scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = motionScheme.defaultSpatialSpec(),
+                            ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec())) togetherWith
+                                (slideOut + fadeOut(animationSpec = motionScheme.fastEffectsSpec()))
+                        }
                     },
                     modifier = contentPaddingModifier,
                     label = "mainTabs",
@@ -2152,6 +2267,7 @@ private fun MoonPairApp(
                         HomeTab.EQUALIZER -> EqScreen(
                             state = state,
                             originalCurve = originalCurve,
+                            targetCurve = activeTargetCurve,
                             lastSavedPresetId = settings.lastSavedPresetId,
                             savedPresets = settings.savedEqPresets,
                             onRefreshEq = { MoondropProtocolClient.fetchEq() },
@@ -2205,8 +2321,10 @@ private fun MoonPairApp(
                             settings = settings,
                             hasRuntimePermissions = hasBluetoothPermissions,
                             hasOverlayPermission = hasOverlayPermission,
+                            isBackgroundRestricted = isBackgroundRestricted,
                             onOpenThemeSettings = onOpenThemeSettings,
                             onToggleMonitor = { enabled ->
+                                AppPreferences.setBackgroundMonitorEnabled(context, enabled)
                                 if (enabled) {
                                     if (!hasBluetoothPermissions) {
                                         permissionLauncher.launch(requiredPermissions)
@@ -2217,8 +2335,18 @@ private fun MoonPairApp(
                                     BluetoothMonitorService.stop(context)
                                 }
                             },
-                            onToggleAutoPopup = { AppPreferences.setAutoPopup(context, it) },
-                            onToggleHideLockscreen = { AppPreferences.setHideOnLockScreen(context, it) },
+                            onToggleAutoPopup = {
+                                AppPreferences.setAutoPopup(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
+                            onToggleNearbyPairingPopup = {
+                                AppPreferences.setNearbyPairingPopup(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
+                            onToggleHideLockscreen = {
+                                AppPreferences.setHideOnLockScreen(context, it)
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.refreshScanningState(context)
+                            },
                             onToggleHideLandscape = { AppPreferences.setHideInLandscape(context, it) },
                             onToggleOngoingNotif = {
                                 AppPreferences.setOngoingNotification(context, it)
@@ -2239,6 +2367,15 @@ private fun MoonPairApp(
                                         )
                                     } catch (_: ActivityNotFoundException) {
                                     }
+                                }
+                            },
+                            onOpenBackgroundSettings = {
+                                val packageUri = Uri.parse("package:${context.packageName}")
+                                try {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+                                    )
+                                } catch (_: ActivityNotFoundException) {
                                 }
                             },
                             onReplayOnboarding = {
@@ -2371,6 +2508,7 @@ private fun DeviceTabScreen(
     val hasAnyEarbudBat = state.leftBattery != null || state.rightBattery != null
     val leftEarbudOnline = !state.isConnected || state.isSingleBattery || state.isUsbDevice || state.isSpeaker || !hasAnyEarbudBat || state.leftBattery != null
     val rightEarbudOnline = !state.isConnected || state.isSingleBattery || state.isUsbDevice || state.isSpeaker || !hasAnyEarbudBat || state.rightBattery != null
+    var showGearRackSheet by remember { mutableStateOf(false) }
 
     val handleEarbudTap: (Boolean) -> Unit = { isLeft ->
         if (state.isConnected && state.effectiveTouchSupported && !state.isUsbDevice && !state.isSpeaker) {
@@ -2587,6 +2725,7 @@ private fun DeviceTabScreen(
                                                     percent = state.displayLeftBattery,
                                                     useTertiaryAccent = false,
                                                     compact = hasCase,
+                                                    isCharging = state.leftCharging == true,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 BatteryStatCard(
@@ -2595,6 +2734,7 @@ private fun DeviceTabScreen(
                                                     percent = state.displayRightBattery,
                                                     useTertiaryAccent = true,
                                                     compact = hasCase,
+                                                    isCharging = state.rightCharging == true,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 if (hasCase) {
@@ -2730,6 +2870,7 @@ private fun DeviceTabScreen(
                                             percent = state.displayLeftBattery,
                                             useTertiaryAccent = false,
                                             compact = useCompact,
+                                            isCharging = state.leftCharging == true,
                                             modifier = Modifier.weight(1f),
                                         )
                                         BatteryStatCard(
@@ -2738,6 +2879,7 @@ private fun DeviceTabScreen(
                                             percent = state.displayRightBattery,
                                             useTertiaryAccent = true,
                                             compact = useCompact,
+                                            isCharging = state.rightCharging == true,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (hasCase) {
@@ -2832,6 +2974,8 @@ private fun DeviceTabScreen(
                                     overallBattery = state.overallBattery,
                                     isSingleBattery = state.isSingleBattery,
                                     showCase = state.supportsCaseBattery || state.caseBattery != null,
+                                    leftCharging = state.leftCharging == true,
+                                    rightCharging = state.rightCharging == true,
                                 )
                             }
                         }
@@ -2947,6 +3091,8 @@ private fun DeviceTabScreen(
                                 overallBattery = state.overallBattery,
                                 isSingleBattery = state.isSingleBattery,
                                 showCase = state.supportsCaseBattery || state.caseBattery != null,
+                                leftCharging = state.leftCharging == true,
+                                rightCharging = state.rightCharging == true,
                             )
                         }
                     }
@@ -3045,9 +3191,14 @@ private fun DeviceTabScreen(
                                     add(Triple("C", caseLabel, state.caseBattery))
                                 }
                             }
+                            val chargingSet = buildSet {
+                                if (state.leftCharging == true) add("L")
+                                if (state.rightCharging == true) add("R")
+                            }
                             ThemedHeroBatteryStrip(
                                 items = batteryItems,
                                 horizontalAlignment = Alignment.Start,
+                                chargingBadges = chargingSet,
                             )
                         }
                     }
@@ -3183,11 +3334,15 @@ private fun DeviceTabScreen(
                                     add(Triple("C", caseLabel, state.caseBattery))
                                 }
                             }
+                            val chargingSet = buildSet {
+                                if (state.leftCharging == true) add("L")
+                                if (state.rightCharging == true) add("R")
+                            }
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                ThemedHeroBatteryStrip(items = batteryItems)
+                                ThemedHeroBatteryStrip(items = batteryItems, chargingBadges = chargingSet)
                             }
                         }
                     }
@@ -3730,7 +3885,8 @@ private fun DeviceTabScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp),
+                                    .height(52.dp)
+                                    .clip(disconnectShape),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxSize(),
@@ -3760,6 +3916,13 @@ private fun DeviceTabScreen(
                         }
                     }
                 } else {
+                    val activeDacKey = remember(state.macAddress, state.deviceName) {
+                        UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+                    }
+                    val activeRigName = remember(settings.iemRigs, settings.activeRigIdByDac, activeDacKey) {
+                        val avail = com.reiux.moonpair.usb.RigSwitchPlanner.availableRigsForDac(settings.iemRigs, activeDacKey)
+                        avail.firstOrNull { it.id == settings.activeRigIdByDac[activeDacKey] }?.name
+                    }
                     // Theme-Native USB Controls Hub — 1:1 parity with TWS DeviceControlsHub:
                     // HyperOS -> single grouped MiuixCard; Expressive / Studio / Monolith -> 2-column Bento grid
                     UsbDeviceControlsHub(
@@ -3776,6 +3939,8 @@ private fun DeviceTabScreen(
                         onToggleEqPostGain = onToggleEqPostGain,
                         onChangeEqPostGainDb = onChangeEqPostGainDb,
                         onFactoryResetUsb = onFactoryResetUsb,
+                        activeGearRackRigName = activeRigName,
+                        onOpenGearRack = { showGearRackSheet = true },
                     )
                 }
             }
@@ -3916,14 +4081,33 @@ private fun DeviceTabScreen(
         onDismiss = { showSingleEarbudDialog = false },
     )
 
+    if (state.isUsbDevice) {
+        val activeDacKey = remember(state.macAddress, state.deviceName) {
+            UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+        }
+        com.reiux.moonpair.ui.components.IemGearRackSheet(
+            show = showGearRackSheet,
+            state = state,
+            dacKey = activeDacKey,
+            rigs = settings.iemRigs,
+            activeRigId = settings.activeRigIdByDac[activeDacKey],
+            savedPresets = settings.savedEqPresets,
+            onSelectRig = { rig -> UsbEchoAClient.applyIemRig(context, rig) },
+            onSaveRig = { rig -> AppPreferences.upsertIemRig(context, rig) },
+            onDeleteRig = { rigId -> AppPreferences.deleteIemRig(context, rigId) },
+            onDismiss = { showGearRackSheet = false },
+        )
+    }
+
     AncButtonSettingsSheet(
         show = showAncButtonSheet,
         supportedModes = state.supportedAncModes,
         initialOrder = state.ancSwitchOrder,
         initialEnabledModes = state.ancSwitchEnabledModes,
+        initialMasterEnabled = state.ancSwitchMasterEnabled,
         onDismiss = { showAncButtonSheet = false },
-        onApply = { order, enabledModes ->
-            MoondropProtocolClient.setAncSwitchConf(order, enabledModes)
+        onApply = { order, enabledModes, masterEnabled ->
+            MoondropProtocolClient.setAncSwitchConf(order, enabledModes, masterEnabled = masterEnabled)
         },
     )
 
@@ -4031,54 +4215,28 @@ private fun DeviceTabScreen(
                         color = tokens.fgMuted,
                     )
                     if (officialLaunchIntent != null) {
-                        if (posture.isCompactWidth) {
-                            Column(
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MiuixTextButton(
+                                text = stringResource(R.string.fw_update_open_official),
+                                onClick = {
+                                    showFirmwareUpdateDialog = false
+                                    try {
+                                        context.startActivity(officialLaunchIntent)
+                                    } catch (_: Throwable) {
+                                    }
+                                },
+                                colors = MiuixButtonDefaults.textButtonColorsPrimary(),
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                MiuixTextButton(
-                                    text = stringResource(R.string.fw_update_open_official),
-                                    onClick = {
-                                        showFirmwareUpdateDialog = false
-                                        try {
-                                            context.startActivity(officialLaunchIntent)
-                                        } catch (_: Throwable) {
-                                        }
-                                    },
-                                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                MiuixTextButton(
-                                    text = stringResource(R.string.action_cancel),
-                                    onClick = { showFirmwareUpdateDialog = false },
-                                    colors = MiuixButtonDefaults.textButtonColors(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        } else {
-                            Row(
+                            )
+                            MiuixTextButton(
+                                text = stringResource(R.string.action_cancel),
+                                onClick = { showFirmwareUpdateDialog = false },
+                                colors = MiuixButtonDefaults.textButtonColors(),
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                MiuixTextButton(
-                                    text = stringResource(R.string.action_cancel),
-                                    onClick = { showFirmwareUpdateDialog = false },
-                                    colors = MiuixButtonDefaults.textButtonColors(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                MiuixTextButton(
-                                    text = stringResource(R.string.fw_update_open_official),
-                                    onClick = {
-                                        showFirmwareUpdateDialog = false
-                                        try {
-                                            context.startActivity(officialLaunchIntent)
-                                        } catch (_: Throwable) {
-                                        }
-                                    },
-                                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                            )
                         }
                     } else {
                         MiuixTextButton(
@@ -4273,54 +4431,28 @@ private fun DeviceTabScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         if (officialLaunchIntent != null) {
-                            if (posture.isCompactWidth) {
-                                Column(
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ThemedPrimaryButton(
+                                    text = stringResource(R.string.fw_update_open_official),
+                                    onClick = {
+                                        showFirmwareUpdateDialog = false
+                                        try {
+                                            context.startActivity(officialLaunchIntent)
+                                        } catch (_: Throwable) {
+                                        }
+                                    },
+                                    height = 42.dp,
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ThemedPrimaryButton(
-                                        text = stringResource(R.string.fw_update_open_official),
-                                        onClick = {
-                                            showFirmwareUpdateDialog = false
-                                            try {
-                                                context.startActivity(officialLaunchIntent)
-                                            } catch (_: Throwable) {
-                                            }
-                                        },
-                                        height = 42.dp,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    ThemedSecondaryButton(
-                                        text = stringResource(R.string.action_cancel),
-                                        onClick = { showFirmwareUpdateDialog = false },
-                                        height = 42.dp,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            } else {
-                                Row(
+                                )
+                                ThemedSecondaryButton(
+                                    text = stringResource(R.string.action_cancel),
+                                    onClick = { showFirmwareUpdateDialog = false },
+                                    height = 42.dp,
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    ThemedSecondaryButton(
-                                        text = stringResource(R.string.action_cancel),
-                                        onClick = { showFirmwareUpdateDialog = false },
-                                        height = 42.dp,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ThemedPrimaryButton(
-                                        text = stringResource(R.string.fw_update_open_official),
-                                        onClick = {
-                                            showFirmwareUpdateDialog = false
-                                            try {
-                                                context.startActivity(officialLaunchIntent)
-                                            } catch (_: Throwable) {
-                                            }
-                                        },
-                                        height = 42.dp,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
+                                )
                             }
                         } else {
                             ThemedPrimaryButton(
@@ -4943,27 +5075,27 @@ private fun DisconnectedControlsBanner(
                                 onClick = onReconnect,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(40.dp),
+                                    .heightIn(min = 48.dp),
                                 enabled = !isConnecting,
                                 cornerRadius = 16.dp,
-                                minHeight = 40.dp,
+                                minHeight = 48.dp,
                                 colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             ) {
                                 if (isConnecting) {
-                                    ThemedSpinner(size = 15.dp)
+                                    ThemedSpinner(size = 16.dp)
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
                                         tint = tokens.accentOn,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = actionLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (isConnecting) tokens.fgSecondary else tokens.accentOn,
                                     maxLines = 1,
                                     softWrap = false,
@@ -4974,7 +5106,7 @@ private fun DisconnectedControlsBanner(
                                 text = bluetoothLabel,
                                 onClick = onOpenBluetoothSettings,
                                 icon = Icons.Rounded.Bluetooth,
-                                height = 40.dp,
+                                height = 48.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -4982,13 +5114,14 @@ private fun DisconnectedControlsBanner(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (!isUsbDevice) {
                                 ThemedSecondaryButton(
                                     text = bluetoothLabel,
                                     onClick = onOpenBluetoothSettings,
                                     icon = Icons.Rounded.Bluetooth,
-                                    height = 40.dp,
+                                    height = 48.dp,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -4996,27 +5129,27 @@ private fun DisconnectedControlsBanner(
                                 onClick = onReconnect,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp),
+                                    .heightIn(min = 48.dp),
                                 enabled = !isConnecting,
                                 cornerRadius = 16.dp,
-                                minHeight = 40.dp,
+                                minHeight = 48.dp,
                                 colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             ) {
                                 if (isConnecting) {
-                                    ThemedSpinner(size = 15.dp)
+                                    ThemedSpinner(size = 16.dp)
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
                                         tint = tokens.accentOn,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = actionLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (isConnecting) tokens.fgSecondary else tokens.accentOn,
                                     maxLines = 1,
                                     softWrap = false,
@@ -5117,12 +5250,14 @@ private fun DisconnectedControlsBanner(
                             shape = btnShape,
                             color = if (isMonolith) Color.Transparent else tokens.glass,
                             border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
-                            modifier = btnMod,
+                            modifier = btnMod
+                                .heightIn(min = 48.dp)
+                                .clip(btnShape),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -5153,12 +5288,14 @@ private fun DisconnectedControlsBanner(
                             shape = btnShape,
                             color = reconnectBg,
                             border = reconnectBorder,
-                            modifier = btnMod,
+                            modifier = btnMod
+                                .heightIn(min = 48.dp)
+                                .clip(btnShape),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -5798,15 +5935,18 @@ private fun SettingsTabScreen(
     settings: AppSettings,
     hasRuntimePermissions: Boolean,
     hasOverlayPermission: Boolean,
+    isBackgroundRestricted: Boolean,
     onOpenThemeSettings: () -> Unit,
     onToggleMonitor: (Boolean) -> Unit,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleNearbyPairingPopup: (Boolean) -> Unit,
     onToggleHideLockscreen: (Boolean) -> Unit,
     onToggleHideLandscape: (Boolean) -> Unit,
     onToggleOngoingNotif: (Boolean) -> Unit,
     onOpenPerAppProfiles: () -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestOverlay: () -> Unit,
+    onOpenBackgroundSettings: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onOpenAdvanced: () -> Unit,
     bottomContentPadding: Dp = 12.dp,
@@ -5836,8 +5976,14 @@ private fun SettingsTabScreen(
     }
 
     val setupBannerItems: LazyListScope.() -> Unit = {
-        // Conditional Setup Banner — vanishes automatically once all permissions are granted
-        if (!hasRuntimePermissions || !hasOverlayPermission) {
+        // Conditional Setup Banner — vanishes automatically once all permissions & background access are granted
+        val showBgRestrictedWarning = isBackgroundRestricted && settings.backgroundMonitorEnabled
+        val missingCount = (if (!hasRuntimePermissions) 1 else 0) +
+            (if (!hasOverlayPermission) 1 else 0) +
+            (if (showBgRestrictedWarning) 1 else 0)
+        if (missingCount > 0) {
+            val onlyBgRestricted = showBgRestrictedWarning && hasRuntimePermissions && hasOverlayPermission
+            val btnHeight = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp
             item {
                 ThemedCard(
                     containerColor = if (style == AppThemeStyle.EXPRESSIVE) {
@@ -5851,7 +5997,9 @@ private fun SettingsTabScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = stringResource(R.string.settings_finish_setup),
+                            text = stringResource(
+                                if (onlyBgRestricted) R.string.settings_bg_restricted_title else R.string.settings_finish_setup,
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             color = if (style == AppThemeStyle.EXPRESSIVE) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -5860,7 +6008,9 @@ private fun SettingsTabScreen(
                             },
                         )
                         Text(
-                            text = stringResource(R.string.settings_finish_setup_desc),
+                            text = stringResource(
+                                if (onlyBgRestricted) R.string.settings_bg_restricted_desc else R.string.settings_finish_setup_desc,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (style == AppThemeStyle.EXPRESSIVE) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -5868,23 +6018,35 @@ private fun SettingsTabScreen(
                                 tokens.fgSecondary
                             },
                         )
-                        if (posture.isCompactWidth && !hasRuntimePermissions && !hasOverlayPermission) {
+                        if (posture.isCompactWidth && missingCount >= 2) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                ThemedPrimaryButton(
-                                    text = stringResource(R.string.settings_allow_bluetooth),
-                                    onClick = onRequestPermissions,
-                                    height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                ThemedSecondaryButton(
-                                    text = stringResource(R.string.settings_allow_overlay),
-                                    onClick = onRequestOverlay,
-                                    height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                if (!hasRuntimePermissions) {
+                                    ThemedPrimaryButton(
+                                        text = stringResource(R.string.settings_allow_bluetooth),
+                                        onClick = onRequestPermissions,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (!hasOverlayPermission) {
+                                    ThemedSecondaryButton(
+                                        text = stringResource(R.string.settings_allow_overlay),
+                                        onClick = onRequestOverlay,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (showBgRestrictedWarning) {
+                                    ThemedSecondaryButton(
+                                        text = stringResource(R.string.settings_allow_background),
+                                        onClick = onOpenBackgroundSettings,
+                                        height = btnHeight,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         } else {
                             Row(
@@ -5895,7 +6057,7 @@ private fun SettingsTabScreen(
                                     ThemedPrimaryButton(
                                         text = stringResource(R.string.settings_allow_bluetooth),
                                         onClick = onRequestPermissions,
-                                        height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
+                                        height = btnHeight,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -5903,9 +6065,26 @@ private fun SettingsTabScreen(
                                     ThemedSecondaryButton(
                                         text = stringResource(R.string.settings_allow_overlay),
                                         onClick = onRequestOverlay,
-                                        height = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else 40.dp,
+                                        height = btnHeight,
                                         modifier = Modifier.weight(1f),
                                     )
+                                }
+                                if (showBgRestrictedWarning) {
+                                    if (onlyBgRestricted) {
+                                        ThemedPrimaryButton(
+                                            text = stringResource(R.string.settings_allow_background),
+                                            onClick = onOpenBackgroundSettings,
+                                            height = btnHeight,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        ThemedSecondaryButton(
+                                            text = stringResource(R.string.settings_allow_background),
+                                            onClick = onOpenBackgroundSettings,
+                                            height = btnHeight,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -6018,10 +6197,12 @@ private fun SettingsTabScreen(
                                 highlighted = true,
                                 onClick = onOpenThemeSettings,
                             )
+                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            LanguageSettingCard(
+                                selectedLanguage = settings.appLanguage,
+                                inCard = false,
+                            )
                         }
-                        LanguageSettingCard(
-                            selectedLanguage = settings.appLanguage,
-                        )
                     }
                 }
             }
@@ -6043,11 +6224,14 @@ private fun SettingsTabScreen(
                         Surface(
                             shape = topShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(topShape),
                         ) {
                             ConnectionPopupSettingBlock(
                                 settings = settings,
                                 onToggleAutoPopup = onToggleAutoPopup,
+                                onToggleNearbyPairingPopup = onToggleNearbyPairingPopup,
                                 onToggleHideLockscreen = onToggleHideLockscreen,
                                 onToggleHideLandscape = onToggleHideLandscape,
                             )
@@ -6098,6 +6282,15 @@ private fun SettingsTabScreen(
                                 fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                if (com.reiux.moonpair.bluetooth.NearbyPairingManager.isSupportedOnDevice()) {
+                                    SuperSwitch(
+                                        checked = settings.nearbyPairingPopupEnabled,
+                                        onCheckedChange = onToggleNearbyPairingPopup,
+                                        title = stringResource(R.string.settings_popup_nearby_title),
+                                        summary = stringResource(R.string.settings_popup_nearby_sub),
+                                        insideMargin = PaddingValues(start = 28.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+                                    )
+                                }
                                 SuperSwitch(
                                     checked = settings.hideOnLockScreen,
                                     onCheckedChange = onToggleHideLockscreen,
@@ -6149,6 +6342,7 @@ private fun SettingsTabScreen(
                         ConnectionPopupSettingBlock(
                             settings = settings,
                             onToggleAutoPopup = onToggleAutoPopup,
+                            onToggleNearbyPairingPopup = onToggleNearbyPairingPopup,
                             onToggleHideLockscreen = onToggleHideLockscreen,
                             onToggleHideLandscape = onToggleHideLandscape,
                         )
@@ -6377,6 +6571,7 @@ private fun SettingsTabScreen(
 private fun LanguageSettingCard(
     selectedLanguage: AppLanguage,
     shape: Shape? = null,
+    inCard: Boolean = true,
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -6517,19 +6712,31 @@ private fun LanguageSettingCard(
             }
         }
         if (isExpressive) {
+            val langShape = shape ?: RoundedCornerShape(tokens.cardRadius)
             Surface(
                 onClick = { LocaleHelper.openSystemAppLocaleSettings(context) },
-                shape = shape ?: RoundedCornerShape(tokens.cardRadius),
+                shape = langShape,
                 color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(langShape),
+            ) {
+                cardContent()
+            }
+        } else if (inCard) {
+            ThemedCard(
+                onClick = { LocaleHelper.openSystemAppLocaleSettings(context) },
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 cardContent()
             }
         } else {
-            ThemedCard(
-                onClick = { LocaleHelper.openSystemAppLocaleSettings(context) },
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { LocaleHelper.openSystemAppLocaleSettings(context) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 cardContent()
             }
@@ -6624,14 +6831,14 @@ private fun LanguageSettingCard(
                                     }
                                 } else {
                                     val chipBg = when {
-                                        isMonolith && isSelected -> Color(0xFFD71921)
+                                        isMonolith && isSelected -> tokens.accent
                                         isMonolith -> Color.Transparent
                                         isStudio && isSelected -> tokens.glass
                                         isSelected -> tokens.accentFill
                                         else -> tokens.track
                                     }
                                     val chipFg = when {
-                                        isMonolith && isSelected -> Color.White
+                                        isMonolith && isSelected -> tokens.accentOn
                                         isSelected -> tokens.fgPrimary
                                         else -> tokens.fgSecondary
                                     }
@@ -6649,6 +6856,12 @@ private fun LanguageSettingCard(
                                             else -> tokens.border
                                         },
                                     )
+                                    val langChipShape = when (style) {
+                                        AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
+                                        AppThemeStyle.HYPEROS -> miuixShape(tokens.innerRadius)
+                                        AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
+                                        AppThemeStyle.EXPRESSIVE -> CircleShape
+                                    }
                                     Surface(
                                         onClick = {
                                             if (!isSelected) {
@@ -6656,15 +6869,13 @@ private fun LanguageSettingCard(
                                                 context.findActivity()?.recreate()
                                             }
                                         },
-                                        shape = when (style) {
-                                            AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
-                                            AppThemeStyle.HYPEROS -> miuixShape(tokens.innerRadius)
-                                            AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
-                                            AppThemeStyle.EXPRESSIVE -> CircleShape
-                                        },
+                                        shape = langChipShape,
                                         color = chipBg,
                                         border = chipBorder,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(langChipShape),
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -6708,10 +6919,18 @@ private fun LanguageSettingCard(
             ) {
                 preAndroid13Content()
             }
-        } else {
+        } else if (inCard) {
             ThemedCard(
                 contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.fillMaxWidth(),
+            ) {
+                preAndroid13Content()
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 preAndroid13Content()
             }
@@ -6724,6 +6943,7 @@ private fun LanguageSettingCard(
 private fun ConnectionPopupSettingBlock(
     settings: AppSettings,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleNearbyPairingPopup: (Boolean) -> Unit,
     onToggleHideLockscreen: (Boolean) -> Unit,
     onToggleHideLandscape: (Boolean) -> Unit,
 ) {
@@ -6771,148 +6991,27 @@ private fun ConnectionPopupSettingBlock(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (style == AppThemeStyle.EXPRESSIVE) {
-                    FilterChip(
-                        selected = settings.hideOnLockScreen,
-                        onClick = { onToggleHideLockscreen(!settings.hideOnLockScreen) },
-                        label = {
-                            Text(
-                                text = stringResource(R.string.settings_popup_hide_lock),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                        leadingIcon = if (settings.hideOnLockScreen) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else null,
-                        shape = if (settings.hideOnLockScreen) CircleShape else MaterialTheme.shapes.small,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    )
-                    FilterChip(
-                        selected = settings.hideInLandscape,
-                        onClick = { onToggleHideLandscape(!settings.hideInLandscape) },
-                        label = {
-                            Text(
-                                text = stringResource(R.string.settings_popup_hide_land),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                        leadingIcon = if (settings.hideInLandscape) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else null,
-                        shape = if (settings.hideInLandscape) CircleShape else MaterialTheme.shapes.small,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    )
-                } else {
-                    ThemedToggleChip(
-                        label = stringResource(R.string.settings_popup_hide_lock),
-                        selected = settings.hideOnLockScreen,
-                        onClick = { onToggleHideLockscreen(!settings.hideOnLockScreen) },
-                    )
-                    ThemedToggleChip(
-                        label = stringResource(R.string.settings_popup_hide_land),
-                        selected = settings.hideInLandscape,
-                        onClick = { onToggleHideLandscape(!settings.hideInLandscape) },
+                if (com.reiux.moonpair.bluetooth.NearbyPairingManager.isSupportedOnDevice()) {
+                    ThemedSelectableChip(
+                        label = stringResource(R.string.settings_popup_nearby_chip),
+                        selected = settings.nearbyPairingPopupEnabled,
+                        leadingIcon = if (settings.nearbyPairingPopupEnabled) Icons.Rounded.Check else null,
+                        onClick = { onToggleNearbyPairingPopup(!settings.nearbyPairingPopupEnabled) },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemedToggleChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val style = MoondropDesign.style
-    val tokens = MoondropDesign.tokens
-    val isMonolith = style == AppThemeStyle.MONOLITH
-    val isStudio = style == AppThemeStyle.STUDIO
-    val chipColor = when {
-        isMonolith && selected -> Color(0xFFD71921)
-        isMonolith -> Color.Transparent
-        isStudio && selected -> tokens.glass
-        selected -> tokens.accentFill
-        else -> tokens.track
-    }
-    val chipBorder = BorderStroke(
-        width = when {
-            isMonolith && selected -> 1.5.dp
-            isMonolith -> 1.dp
-            isStudio -> 0.5.dp
-            selected -> 1.dp
-            else -> tokens.cardBorderWidth.coerceAtLeast(0.5.dp)
-        },
-        color = when {
-            isStudio && selected -> tokens.accent.copy(alpha = 0.65f)
-            selected -> tokens.accent
-            else -> tokens.border
-        },
-    )
-    val contentFg = when {
-        isMonolith && selected -> Color.White
-        selected -> tokens.fgPrimary
-        else -> tokens.fgSecondary
-    }
-    Surface(
-        onClick = onClick,
-        shape = when (style) {
-            AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
-            AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
-            AppThemeStyle.HYPEROS -> miuixShape(tokens.innerRadius)
-            AppThemeStyle.EXPRESSIVE -> RoundedCornerShape(tokens.innerRadius)
-        },
-        color = chipColor,
-        border = chipBorder,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = if (isMonolith) Color.White else tokens.accent,
-                    modifier = Modifier.size(14.dp),
+                ThemedSelectableChip(
+                    label = stringResource(R.string.settings_popup_hide_lock),
+                    selected = settings.hideOnLockScreen,
+                    leadingIcon = if (settings.hideOnLockScreen) Icons.Rounded.Check else null,
+                    onClick = { onToggleHideLockscreen(!settings.hideOnLockScreen) },
+                )
+                ThemedSelectableChip(
+                    label = stringResource(R.string.settings_popup_hide_land),
+                    selected = settings.hideInLandscape,
+                    leadingIcon = if (settings.hideInLandscape) Icons.Rounded.Check else null,
+                    onClick = { onToggleHideLandscape(!settings.hideInLandscape) },
                 )
             }
-            Text(
-                text = if (isMonolith) label.uppercase() else label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFamily = if (isMonolith || isStudio) JetBrainsMonoFamily else MaterialTheme.typography.labelMedium.fontFamily,
-                ),
-                color = contentFg,
-                maxLines = 1,
-                softWrap = false,
-            )
         }
     }
 }
@@ -6929,7 +7028,9 @@ private fun SegmentedSettingCard(
         onClick = { onCheckedChange(!checked) },
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
     ) {
         SettingsSwitchRow(
             title = title,
@@ -6957,7 +7058,9 @@ private fun SegmentedActionRow(
         onClick = onClick,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -7150,9 +7253,19 @@ private fun SettingsSwitchRow(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun UsbDacStatRow(state: MoondropDeviceState) {
-    val style = MoondropDesign.style
-    val tokens = MoondropDesign.tokens
     val caps = state.usbCapabilities
+    val liveRateLabel = state.usbLiveSampleRateHz?.let { hz ->
+        if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000f)} kHz"
+    } ?: if (caps.supportsHardwareEq && caps.sampleRateLabel.endsWith("kHz")) {
+        "${caps.sampleRateLabel} DSP"
+    } else {
+        caps.sampleRateLabel
+    }
+    val dspBandLabel = if (caps.supportsHardwareEq && caps.bandCount > 0) {
+        stringResource(R.string.status_band_short, caps.bandCount)
+    } else {
+        caps.sampleRateLabel
+    }
     val activeFilter = state.dacFilterIndex?.let { DacFilterMode.fromWire(it)?.shortName } ?: "--"
     val ampLabel = when (state.dacWorkMode) {
         0 -> "Class-H"
@@ -7177,17 +7290,37 @@ private fun UsbDacStatRow(state: MoondropDeviceState) {
     val tiles: List<Pair<String, String>> = when {
         caps.supportsVolume -> listOf(
             stringResource(R.string.device_stat_volume) to (state.usbVolume?.let { "$it%" } ?: "--"),
-            stringResource(R.string.device_stat_gain) to gainLabel,
-            stringResource(R.string.device_stat_filter) to activeFilter,
+            if (caps.gainStyle != UsbGainStyle.NONE) {
+                stringResource(R.string.device_stat_gain) to gainLabel
+            } else {
+                stringResource(R.string.device_stat_dsp) to dspBandLabel
+            },
+            if (caps.supportsDacFilter) {
+                stringResource(R.string.device_stat_filter) to activeFilter
+            } else {
+                stringResource(R.string.device_stat_rate) to liveRateLabel
+            },
         )
         caps.supportsAmpMode || caps.supportsDacFilter -> listOf(
-            stringResource(R.string.device_stat_amp) to if (caps.supportsAmpMode) ampLabel else stringResource(R.string.device_stat_dsp),
-            stringResource(R.string.device_stat_gain) to if (caps.gainStyle != UsbGainStyle.NONE) gainLabel else stringResource(R.string.status_band_short, caps.bandCount),
-            stringResource(R.string.device_stat_filter) to if (caps.supportsDacFilter) activeFilter else caps.sampleRateLabel,
+            if (caps.supportsAmpMode) {
+                stringResource(R.string.device_stat_amp) to ampLabel
+            } else {
+                stringResource(R.string.device_stat_dsp) to dspBandLabel
+            },
+            if (caps.gainStyle != UsbGainStyle.NONE) {
+                stringResource(R.string.device_stat_gain) to gainLabel
+            } else {
+                stringResource(R.string.device_stat_dsp) to dspBandLabel
+            },
+            if (caps.supportsDacFilter) {
+                stringResource(R.string.device_stat_filter) to activeFilter
+            } else {
+                stringResource(R.string.device_stat_rate) to liveRateLabel
+            },
         )
         caps.supportsMicEnc || caps.supportsMicMonitor -> listOf(
-            stringResource(R.string.device_stat_dsp) to stringResource(R.string.status_band_short, caps.bandCount),
-            stringResource(R.string.device_stat_rate) to caps.sampleRateLabel,
+            stringResource(R.string.device_stat_dsp) to dspBandLabel,
+            stringResource(R.string.device_stat_rate) to liveRateLabel,
             stringResource(R.string.device_stat_mic) to when {
                 state.usbMicEncEnabled -> stringResource(R.string.device_stat_enc_on)
                 state.usbMicGainDb != null -> "${if (state.usbMicGainDb > 0f) "+" else ""}${"%.1f".format(state.usbMicGainDb)} dB"
@@ -7195,62 +7328,25 @@ private fun UsbDacStatRow(state: MoondropDeviceState) {
             },
         )
         else -> listOf(
-            stringResource(R.string.device_stat_dsp) to stringResource(R.string.status_band_short, caps.bandCount),
-            stringResource(R.string.device_stat_rate) to caps.sampleRateLabel,
-            stringResource(R.string.device_stat_preset) to if (state.currentEqPreset >= 0) "#${state.currentEqPreset + 1}" else stringResource(R.string.device_stat_custom),
+            stringResource(R.string.device_stat_dsp) to dspBandLabel,
+            stringResource(R.string.device_stat_rate) to liveRateLabel,
+            stringResource(R.string.device_stat_preset) to when {
+                !caps.supportsHardwareEq -> "--"
+                state.currentEqPreset >= 0 -> "#${state.currentEqPreset + 1}"
+                else -> stringResource(R.string.device_stat_custom)
+            },
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            tiles.forEach { (label, value) ->
-                UsbSpecTile(
-                    label = label,
-                    value = value,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        val fw = state.firmwareVersion
-        val fwPart = if (!fw.isNullOrBlank()) stringResource(R.string.status_firmware_version, fw) else null
-        val dspPart = if (caps.supportsHardwareEq) {
-            stringResource(R.string.status_band_rate_dsp, caps.bandCount, caps.sampleRateLabel)
-        } else {
-            stringResource(R.string.status_pure_hardware_dac)
-        }
-        val badgeText = if (fwPart != null) "$fwPart · $dspPart" else dspPart
-        val isMonolith = style == AppThemeStyle.MONOLITH
-        val isStudio = style == AppThemeStyle.STUDIO
-        Surface(
-            shape = when (style) {
-                AppThemeStyle.HYPEROS -> miuixShape(10.dp)
-                AppThemeStyle.MONOLITH -> RoundedCornerShape(8.dp)
-                AppThemeStyle.STUDIO -> RoundedCornerShape(10.dp)
-                AppThemeStyle.EXPRESSIVE -> CircleShape
-            },
-            color = when (style) {
-                AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainer
-                AppThemeStyle.STUDIO -> tokens.glass
-                else -> tokens.card
-            },
-            border = when (style) {
-                AppThemeStyle.EXPRESSIVE -> null
-                AppThemeStyle.STUDIO -> BorderStroke(0.5.dp, tokens.border)
-                AppThemeStyle.MONOLITH -> BorderStroke(1.dp, tokens.border)
-                AppThemeStyle.HYPEROS -> null
-            },
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-            Text(
-                text = if (isMonolith) badgeText.uppercase() else badgeText,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = if (isMonolith || isStudio) JetBrainsMonoFamily else MaterialTheme.typography.labelMedium.fontFamily,
-                ),
-                color = tokens.fgSecondary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tiles.forEach { (label, value) ->
+            UsbSpecTile(
+                label = label,
+                value = value,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -7320,7 +7416,9 @@ private fun UsbVolumeCard(
     val isMonolith = style == AppThemeStyle.MONOLITH
     val isStudio = style == AppThemeStyle.STUDIO
     var draftVol by remember(volume) { mutableFloatStateOf(volume.toFloat()) }
+    var preMuteVol by remember { mutableStateOf<Int?>(null) }
     val rounded = kotlin.math.round(draftVol).toInt().coerceIn(0, 100)
+    val isMuted = rounded == 0
 
     val cardContent: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -7361,17 +7459,62 @@ private fun UsbVolumeCard(
                     color = tokens.accent,
                 )
             }
+            val volBtnShape = when (style) {
+                AppThemeStyle.EXPRESSIVE -> CircleShape
+                AppThemeStyle.HYPEROS -> miuixShape(10.dp)
+                AppThemeStyle.STUDIO -> RoundedCornerShape(8.dp)
+                AppThemeStyle.MONOLITH -> RoundedCornerShape(4.dp)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeMute,
-                    contentDescription = stringResource(R.string.cd_lower_hw_vol),
-                    tint = tokens.fgSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
+                val volDownCd = stringResource(R.string.cd_lower_hw_vol)
+                val volUpCd = stringResource(R.string.cd_raise_hw_vol)
+                Surface(
+                    onClick = {
+                        val (nextVol, nextSaved) = com.reiux.moonpair.usb.UsbNvramVault.toggleMute(rounded, preMuteVol)
+                        preMuteVol = nextSaved
+                        draftVol = nextVol.toFloat()
+                        onChangeVolume(nextVol)
+                    },
+                    shape = volBtnShape,
+                    color = if (isMuted) tokens.accentFill else tokens.track,
+                    border = if (tokens.cardBorderWidth > 0.dp) BorderStroke(tokens.cardBorderWidth, tokens.border) else null,
+                    modifier = Modifier.size(44.dp).clip(volBtnShape),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeMute,
+                            contentDescription = stringResource(R.string.cd_toggle_mute),
+                            tint = if (isMuted) tokens.accent else tokens.fgSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        val nextVol = com.reiux.moonpair.usb.UsbNvramVault.stepVolume(rounded, -1)
+                        draftVol = nextVol.toFloat()
+                        onChangeVolume(nextVol)
+                    },
+                    shape = volBtnShape,
+                    color = tokens.track,
+                    border = if (tokens.cardBorderWidth > 0.dp) BorderStroke(tokens.cardBorderWidth, tokens.border) else null,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(volBtnShape)
+                        .semantics { contentDescription = volDownCd },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "−",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.fgPrimary,
+                        )
+                    }
+                }
                 ThemedSlider(
                     value = draftVol,
                     onValueChange = { draftVol = kotlin.math.round(it) },
@@ -7381,12 +7524,28 @@ private fun UsbVolumeCard(
                     valueRange = 0f..100f,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = stringResource(R.string.cd_raise_hw_vol),
-                    tint = tokens.accent,
-                    modifier = Modifier.size(20.dp),
-                )
+                Surface(
+                    onClick = {
+                        val nextVol = com.reiux.moonpair.usb.UsbNvramVault.stepVolume(rounded, +1)
+                        draftVol = nextVol.toFloat()
+                        onChangeVolume(nextVol)
+                    },
+                    shape = volBtnShape,
+                    color = tokens.track,
+                    border = if (tokens.cardBorderWidth > 0.dp) BorderStroke(tokens.cardBorderWidth, tokens.border) else null,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(volBtnShape)
+                        .semantics { contentDescription = volUpCd },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "+",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.accent,
+                        )
+                    }
+                }
             }
         }
     }
@@ -7413,6 +7572,11 @@ private fun scanPairedMoondrop(
     forceReconnect: Boolean = false,
 ) {
     MoondropProtocolClient.refreshKnownDevices(context)
+    if (BuildConfig.DEBUG &&
+        (AppPreferences.settings.value.simulateNoDevices || MoondropStateStore.state.value.isSimulatedDevice)
+    ) {
+        return
+    }
     val btManager = context.getSystemService(BluetoothManager::class.java) ?: return
     val adapter = btManager.adapter ?: return
     val bonded = try {

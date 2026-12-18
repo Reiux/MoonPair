@@ -196,10 +196,10 @@ private fun rememberQuantizedGravityAngle(): State<Float> {
 @Composable
 private fun rememberGravityRotatedHighlight(
     base: Highlight,
+    angle: State<Float>,
     extraDegrees: Float = 0f,
 ): State<Highlight> {
     val baseStyle = base.style as BloomStroke
-    val angle = rememberQuantizedGravityAngle()
     return remember(angle, base, extraDegrees) {
         derivedStateOf {
             val basePrimary = baseStyle.primaryLight
@@ -231,14 +231,37 @@ private suspend fun PointerInputScope.inspectLiquidDragGestures(
 
         onDragStart(down)
         onDrag(initialDown, Offset.Zero)
+        var totalDx = 0f
+        var totalDy = 0f
+        var lockedHorizontal = false
+        var cancelledVertical = false
         val upEvent = dragLiquid(
             pointerId = initialDown.id,
-            onDrag = { onDrag(it, it.positionChange()) },
+            onDrag = { change ->
+                val delta = change.positionChange()
+                totalDx += delta.x
+                totalDy += delta.y
+                if (!lockedHorizontal) {
+                    if (abs(totalDy) > abs(totalDx) * 1.35f && abs(totalDy) > 12f) {
+                        cancelledVertical = true
+                        onDragCancel()
+                        return@dragLiquid
+                    }
+                    if (abs(totalDx) > 8f && abs(totalDx) >= abs(totalDy)) {
+                        lockedHorizontal = true
+                    }
+                }
+                if (!cancelledVertical) {
+                    onDrag(change, delta)
+                }
+            },
         )
-        if (upEvent == null) {
-            onDragCancel()
-        } else {
-            onDragEnd(upEvent)
+        if (!cancelledVertical) {
+            if (upEvent == null) {
+                onDragCancel()
+            } else {
+                onDragEnd(upEvent)
+            }
         }
     }
 }
@@ -676,8 +699,9 @@ fun <T> LiquidFloatingBottomBar(
         null
     }
 
-    val baseHighlight = if (isBlurEnabled) rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f) else null
-    val pillHighlight = if (isBlurEnabled) rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f) else null
+    val gravityAngle = if (isBlurEnabled) rememberQuantizedGravityAngle() else null
+    val baseHighlight = if (gravityAngle != null) rememberGravityRotatedHighlight(iosIndicatorSpecular, gravityAngle, extraDegrees = -45f) else null
+    val pillHighlight = if (gravityAngle != null) rememberGravityRotatedHighlight(iosIndicatorSpecular, gravityAngle, extraDegrees = 90f) else null
 
     val combinedBackdrop = if (isBlurEnabled && backdrop != null && tabsBackdrop != null) {
         rememberCombinedBackdrop(backdrop, tabsBackdrop)
@@ -693,10 +717,14 @@ fun <T> LiquidFloatingBottomBar(
                 onClick = { onActivate(idx) },
                 modifier = Modifier.defaultMinSize(minWidth = tabMinWidth),
             ) {
-                val contentColor = LocalContentColor.current
+                val contentColor = if (!isBlurEnabled && idx == currentIndex) {
+                    accentColor
+                } else {
+                    LocalContentColor.current
+                }
                 Icon(
                     imageVector = tab.icon,
-                    contentDescription = tab.label,
+                    contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(22.dp),
                 )
@@ -738,6 +766,101 @@ fun <T> LiquidFloatingBottomBar(
             modifier = Modifier.width(IntrinsicSize.Min),
             contentAlignment = Alignment.CenterStart,
         ) {
+            if (!isBlurEnabled) {
+                // API 26-32 / Lite visuals layered frosted-glass bar behind the indicator pill
+                val legacyBase = tokens.cardElevated.copy(alpha = if (isInDark) 0.90f else 0.94f)
+                val legacySheen = Brush.verticalGradient(
+                    colors = if (isInDark) {
+                        listOf(
+                            Color.White.copy(alpha = 0.11f),
+                            Color.White.copy(alpha = 0.02f),
+                            Color.Black.copy(alpha = 0.10f),
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.72f),
+                            Color.White.copy(alpha = 0.15f),
+                            Color.Black.copy(alpha = 0.04f),
+                        )
+                    },
+                )
+                val legacyRim = Brush.linearGradient(
+                    colors = if (isInDark) {
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.07f),
+                            Color.White.copy(alpha = 0.16f),
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            Color.Black.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.75f),
+                        )
+                    },
+                )
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            translationX = panelOffset
+                            val width = size.width.coerceAtLeast(1f)
+                            val s = lerp(
+                                1f,
+                                1f + 10.dp.toPx() / width,
+                                dampedDragAnimation.pressProgress,
+                            )
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .dropShadow(
+                            shape = pillShape,
+                            shadow = Shadow(
+                                radius = 10.dp,
+                                color = Color.Black,
+                                alpha = if (isInDark) 0.2f else 0.1f,
+                            ),
+                        )
+                        .background(legacyBase, pillShape)
+                        .background(legacySheen, pillShape)
+                        .border(1.dp, legacyRim, pillShape),
+                )
+
+                if (tabWidthPx > 0f) {
+                    val tabWidthDp = with(density) { tabWidthPx.toDp() }
+                    val pressProgress = dampedDragAnimation.pressProgress
+                    val pillColor = if (isInDark) {
+                        Color.White.copy(alpha = lerp(0.11f, 0.16f, pressProgress))
+                    } else {
+                        Color.Black.copy(alpha = lerp(0.08f, 0.12f, pressProgress))
+                    }
+                    val pillRimColor = if (isInDark) {
+                        Color.White.copy(alpha = lerp(0.10f, 0.22f, pressProgress))
+                    } else {
+                        Color.Black.copy(alpha = lerp(0.06f, 0.14f, pressProgress))
+                    }
+                    Box(
+                        Modifier
+                            .padding(horizontal = 4.dp)
+                            .graphicsLayer {
+                                val progressOffset = dampedDragAnimation.value * tabWidthPx
+                                translationX =
+                                    if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                                val baseScaleX = lerp(1f, 1.04f, pressProgress)
+                                val baseScaleY = lerp(1f, 1.04f, pressProgress)
+                                val vel = dampedDragAnimation.velocity / 10f
+                                scaleX = baseScaleX / (1f - (vel * 0.35f).fastCoerceIn(-0.10f, 0.10f))
+                                scaleY = baseScaleY * (1f - (vel * 0.18f).fastCoerceIn(-0.08f, 0.08f))
+                            }
+                            .clip(pillShape)
+                            .background(pillColor, pillShape)
+                            .border(0.75.dp, pillRimColor, pillShape)
+                            .height(56.dp)
+                            .width(tabWidthDp),
+                    )
+                }
+            }
+
             Row(
                 Modifier
                     .onGloballyPositioned { coords ->
@@ -747,88 +870,44 @@ fun <T> LiquidFloatingBottomBar(
                     }
                     .selectableGroup()
                     .graphicsLayer { translationX = panelOffset }
-                    .dropShadow(
-                        shape = pillShape,
-                        shadow = Shadow(
-                            radius = 10.dp,
-                            color = Color.Black,
-                            alpha = if (isInDark) 0.2f else 0.1f,
-                        ),
-                    )
                     .then(
                         if (isBlurEnabled && backdrop != null && baseHighlight != null) {
-                            Modifier.drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { pillShape },
-                                effects = {
-                                    padding = maxOf(padding, 40.dp.toPx())
-                                    vibrancy()
-                                    blur(10.dp.toPx(), 10.dp.toPx())
-                                    lens(
-                                        refractionHeight = 24.dp.toPx(),
-                                        refractionAmount = 24.dp.toPx(),
-                                    )
-                                },
-                                highlight = { baseHighlight.value.copy(alpha = 0.75f) },
-                                layerBlock = {
-                                    val width = size.width.coerceAtLeast(1f)
-                                    val s = lerp(
-                                        1f,
-                                        1f + 16.dp.toPx() / width,
-                                        dampedDragAnimation.pressProgress,
-                                    )
-                                    scaleX = s
-                                    scaleY = s
-                                },
-                                onDrawSurface = { drawRect(containerColor) },
-                            )
-                        } else {
-                            // API 26-32 layered frosted-glass bar (translucent fill + specular sheen + directional glass rim)
-                            val legacyBase = if (isInDark) Color(0xFF1D2026).copy(alpha = 0.88f) else Color(0xFFF6F7FB).copy(alpha = 0.92f)
-                            val legacySheen = Brush.verticalGradient(
-                                colors = if (isInDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.11f),
-                                        Color.White.copy(alpha = 0.02f),
-                                        Color.Black.copy(alpha = 0.10f),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.72f),
-                                        Color.White.copy(alpha = 0.15f),
-                                        Color.Black.copy(alpha = 0.04f),
-                                    )
-                                },
-                            )
-                            val legacyRim = Brush.linearGradient(
-                                colors = if (isInDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.28f),
-                                        Color.White.copy(alpha = 0.07f),
-                                        Color.White.copy(alpha = 0.16f),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.92f),
-                                        Color.Black.copy(alpha = 0.08f),
-                                        Color.White.copy(alpha = 0.75f),
-                                    )
-                                },
-                            )
                             Modifier
-                                .graphicsLayer {
-                                    val width = size.width.coerceAtLeast(1f)
-                                    val s = lerp(
-                                        1f,
-                                        1f + 10.dp.toPx() / width,
-                                        dampedDragAnimation.pressProgress,
-                                    )
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .background(legacyBase, pillShape)
-                                .background(legacySheen, pillShape)
-                                .border(1.dp, legacyRim, pillShape)
+                                .dropShadow(
+                                    shape = pillShape,
+                                    shadow = Shadow(
+                                        radius = 10.dp,
+                                        color = Color.Black,
+                                        alpha = if (isInDark) 0.2f else 0.1f,
+                                    ),
+                                )
+                                .drawBackdrop(
+                                    backdrop = backdrop,
+                                    shape = { pillShape },
+                                    effects = {
+                                        padding = maxOf(padding, 40.dp.toPx())
+                                        vibrancy()
+                                        blur(10.dp.toPx(), 10.dp.toPx())
+                                        lens(
+                                            refractionHeight = 24.dp.toPx(),
+                                            refractionAmount = 24.dp.toPx(),
+                                        )
+                                    },
+                                    highlight = { baseHighlight.value.copy(alpha = 0.75f) },
+                                    layerBlock = {
+                                        val width = size.width.coerceAtLeast(1f)
+                                        val s = lerp(
+                                            1f,
+                                            1f + 16.dp.toPx() / width,
+                                            dampedDragAnimation.pressProgress,
+                                        )
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                                    onDrawSurface = { drawRect(containerColor) },
+                                )
+                        } else {
+                            Modifier
                         },
                     )
                     .then(
@@ -884,158 +963,59 @@ fun <T> LiquidFloatingBottomBar(
                 }
             }
 
-            if (tabWidthPx > 0f) {
+            if (isBlurEnabled && tabWidthPx > 0f && combinedBackdrop != null && pillHighlight != null) {
                 val tabWidthDp = with(density) { tabWidthPx.toDp() }
-                if (isBlurEnabled && combinedBackdrop != null && pillHighlight != null) {
-                    Box(
-                        Modifier
-                            .padding(horizontal = 4.dp)
-                            .graphicsLayer {
-                                val progressOffset = dampedDragAnimation.value * tabWidthPx
-                                translationX =
-                                    if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                            }
-                            .drawBackdrop(
-                                backdrop = combinedBackdrop,
-                                shape = { pillShape },
-                                effects = {
-                                    val progress = dampedDragAnimation.pressProgress
-                                    lens(
-                                        refractionHeight = 10.dp.toPx() * progress,
-                                        refractionAmount = 14.dp.toPx() * progress,
-                                        depthEffect = true,
-                                        chromaticAberration = 0.5f,
-                                    )
-                                },
-                                highlight = { pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress) },
-                                layerBlock = {
-                                    scaleX = dampedDragAnimation.scaleX
-                                    scaleY = dampedDragAnimation.scaleY
-                                    val velocity = dampedDragAnimation.velocity / 10f
-                                    scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                    scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                                },
-                                onDrawSurface = {
-                                    val progress = dampedDragAnimation.pressProgress
-                                    drawRect(
-                                        color = if (!isInDark) {
-                                            Color.Black.copy(alpha = 0.1f)
-                                        } else {
-                                            Color.White.copy(alpha = 0.1f)
-                                        },
-                                        alpha = 1f - progress,
-                                    )
-                                    drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                                },
-                            )
-                            .innerShadow(shape = pillShape) {
-                                InnerShadow(
-                                    radius = 8.dp * dampedDragAnimation.pressProgress,
-                                    color = Color.Black.copy(alpha = 0.15f),
-                                    alpha = dampedDragAnimation.pressProgress,
-                                )
-                            }
-                            .height(56.dp)
-                            .width(tabWidthDp),
-                    )
-                } else {
-                    // API 26-32 frosted-glass jelly indicator pill: purely visual (no clickable children!)
-                    // with full press-and-hold magnification, velocity squish, and brightening specular rim.
-                    val pressProgress = dampedDragAnimation.pressProgress
-                    val pillFill = Brush.verticalGradient(
-                        colors = if (isInDark) {
-                            listOf(
-                                Color.White.copy(alpha = lerp(0.10f, 0.24f, pressProgress)),
-                                accentColor.copy(alpha = lerp(0.22f, 0.34f, pressProgress)),
-                                Color.White.copy(alpha = lerp(0.04f, 0.12f, pressProgress)),
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = lerp(0.55f, 0.82f, pressProgress)),
-                                accentColor.copy(alpha = lerp(0.14f, 0.24f, pressProgress)),
-                                Color.White.copy(alpha = lerp(0.25f, 0.45f, pressProgress)),
-                            )
-                        },
-                    )
-                    val pillRim = Brush.linearGradient(
-                        colors = if (isInDark) {
-                            listOf(
-                                Color.White.copy(alpha = lerp(0.22f, 0.52f, pressProgress)),
-                                accentColor.copy(alpha = lerp(0.26f, 0.48f, pressProgress)),
-                                Color.White.copy(alpha = lerp(0.10f, 0.28f, pressProgress)),
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = lerp(0.85f, 0.98f, pressProgress)),
-                                accentColor.copy(alpha = lerp(0.22f, 0.42f, pressProgress)),
-                                Color.White.copy(alpha = lerp(0.65f, 0.90f, pressProgress)),
-                            )
-                        },
-                    )
-                    Box(
-                        Modifier
-                            .padding(horizontal = 4.dp)
-                            .graphicsLayer {
-                                val progressOffset = dampedDragAnimation.value * tabWidthPx
-                                translationX =
-                                    if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                                val baseScaleX = lerp(1f, 1.14f, dampedDragAnimation.pressProgress)
-                                val baseScaleY = lerp(1f, 1.12f, dampedDragAnimation.pressProgress)
-                                val vel = dampedDragAnimation.velocity / 10f
-                                scaleX = baseScaleX / (1f - (vel * 0.45f).fastCoerceIn(-0.14f, 0.14f))
-                                scaleY = baseScaleY * (1f - (vel * 0.20f).fastCoerceIn(-0.10f, 0.10f))
-                            }
-                            .clip(pillShape)
-                            .background(pillFill, pillShape)
-                            .border(1.dp, pillRim, pillShape)
-                            .height(56.dp)
-                            .width(tabWidthDp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        CompositionLocalProvider(LocalContentColor provides accentColor) {
-                            Row(
-                                Modifier
-                                    .clearAndSetSemantics {}
-                                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                                    .requiredWidth(with(density) { (totalWidthPx - 8.dp.toPx()).toDp() })
-                                    .height(56.dp)
-                                    .graphicsLayer {
-                                        val progressOffset = dampedDragAnimation.value * tabWidthPx
-                                        translationX = if (isLtr) -progressOffset else progressOffset
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                items.forEachIndexed { idx, tab ->
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minWidth = tabMinWidth)
-                                            .fillMaxHeight(),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                        Text(
-                                            text = tab.label,
-                                            color = accentColor,
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                            fontWeight = if (idx == currentIndex) FontWeight.SemiBold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                Box(
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progressOffset = dampedDragAnimation.value * tabWidthPx
+                            translationX =
+                                if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
                         }
-                    }
-                }
+                        .drawBackdrop(
+                            backdrop = combinedBackdrop,
+                            shape = { pillShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                lens(
+                                    refractionHeight = 10.dp.toPx() * progress,
+                                    refractionAmount = 14.dp.toPx() * progress,
+                                    depthEffect = true,
+                                    chromaticAberration = 0.5f,
+                                )
+                            },
+                            highlight = { pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress) },
+                            layerBlock = {
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY
+                                val velocity = dampedDragAnimation.velocity / 10f
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                drawRect(
+                                    color = if (!isInDark) {
+                                        Color.Black.copy(alpha = 0.1f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.1f)
+                                    },
+                                    alpha = 1f - progress,
+                                )
+                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                            },
+                        )
+                        .innerShadow(shape = pillShape) {
+                            InnerShadow(
+                                radius = 8.dp * dampedDragAnimation.pressProgress,
+                                color = Color.Black.copy(alpha = 0.15f),
+                                alpha = dampedDragAnimation.pressProgress,
+                            )
+                        }
+                        .height(56.dp)
+                        .width(tabWidthDp),
+                )
             }
         }
         }

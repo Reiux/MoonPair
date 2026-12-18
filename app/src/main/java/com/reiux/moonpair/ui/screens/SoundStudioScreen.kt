@@ -11,7 +11,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -19,16 +22,23 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -69,6 +79,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
@@ -78,9 +91,12 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -131,12 +147,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -155,10 +173,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.reiux.moonpair.R
+import com.reiux.moonpair.bluetooth.DspHardwareContract
 import com.reiux.moonpair.bluetooth.MoondropDeviceState
 import com.reiux.moonpair.bluetooth.PeEqCodec
 import com.reiux.moonpair.bluetooth.SquiglinkEqParser
+import com.reiux.moonpair.bluetooth.StudioCompareSlot
+import com.reiux.moonpair.bluetooth.StudioDspEngine
+import com.reiux.moonpair.bluetooth.StudioWorkbenchState
 import com.reiux.moonpair.bluetooth.UsbProtocolFamily
+import com.reiux.moonpair.usb.UsbEchoAClient
 import com.reiux.moonpair.network.MeasuredCurve
 import com.reiux.moonpair.network.TargetLibraryEntry
 import com.reiux.moonpair.network.TargetLibraryRepository
@@ -252,18 +275,72 @@ fun SoundStudioScreen(
     val motion = MaterialTheme.motionScheme
 
     // Remember the last committed/saved EQ so leaving without clicking Apply reverts live preview cleanly
+    val dspContract = remember(
+        state.deviceName,
+        state.isUsbDevice,
+        state.usbCapabilities,
+        state.usbLiveSampleRateHz,
+        state.maxBandCount,
+        state.btEqHasPreamp,
+        state.eqProfile.bands.size,
+    ) {
+        DspHardwareContract.fromDeviceState(state)
+    }
     var committedProfile by remember(state.macAddress) { mutableStateOf(state.eqProfile) }
-    var draft by remember(state.macAddress) { mutableStateOf(state.eqProfile) }
+    var workbench by remember(state.macAddress) { mutableStateOf(StudioWorkbenchState(draft = state.eqProfile)) }
+    val draft = workbench.draft
     var hasUserEdited by remember(state.macAddress) { mutableStateOf(false) }
+    var hasAuditionedPreview by remember(state.macAddress) { mutableStateOf(false) }
+    var isExitingStudio by remember(state.macAddress) { mutableStateOf(false) }
+    var readOnlyClonedEditable by remember(state.macAddress) { mutableStateOf(false) }
+    var showPreampDialog by remember { mutableStateOf(false) }
     var selectedBand by remember(state.macAddress) { mutableIntStateOf(0) }
-    var targetCurve by remember(state.macAddress) { mutableStateOf<MeasuredCurve?>(null) }
+    var activeTargetId by remember(state.macAddress) { mutableStateOf(lastTargetId) }
+    var loadedTargetId by remember(state.macAddress) {
+        mutableStateOf(
+            if (lastTargetId != null && TargetLibraryRepository.getCachedCurve(lastTargetId) != null) lastTargetId else null,
+        )
+    }
+    var targetCurve by remember(state.macAddress) {
+        mutableStateOf(lastTargetId?.let { TargetLibraryRepository.getCachedCurve(it) })
+    }
     var loadingTarget by remember(state.macAddress) { mutableStateOf(false) }
+
+    LaunchedEffect(state.macAddress, activeTargetId, catalogEntries) {
+        val id = activeTargetId
+        if (id == null) {
+            targetCurve = null
+            loadedTargetId = null
+            return@LaunchedEffect
+        }
+        if (loadedTargetId == id && targetCurve != null) return@LaunchedEffect
+        val cached = TargetLibraryRepository.getCachedCurve(id)
+        if (cached != null) {
+            targetCurve = cached
+            loadedTargetId = id
+            return@LaunchedEffect
+        }
+        loadingTarget = true
+        val loaded = TargetLibraryRepository.loadCurveById(
+            id = id,
+            entries = catalogEntries,
+            activeLocale = com.reiux.moonpair.prefs.LocaleHelper.resolveActiveLocale(context),
+        )
+        loadingTarget = false
+        if (activeTargetId == id && loaded != null) {
+            targetCurve = loaded
+            loadedTargetId = id
+        }
+    }
     var expandedDockAction by remember { mutableStateOf(StudioDockAction.APPLY) }
 
     var showTargetSheet by remember { mutableStateOf(false) }
     var showImportExportSheet by remember { mutableStateOf(false) }
     var importStatusNote by remember(state.macAddress) { mutableStateOf<String?>(null) }
+    var lastImportStatusNote by remember(state.macAddress) { mutableStateOf("") }
+    importStatusNote?.let { lastImportStatusNote = it }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showStudioToolsSheet by remember { mutableStateOf(false) }
     var showApplyDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var editingBandField by remember { mutableStateOf<Pair<Int, BandEditField>?>(null) }
@@ -279,45 +356,92 @@ fun SoundStudioScreen(
     val hardwareBandCount = draft.bands.size.coerceAtLeast(state.maxBandCount.coerceAtLeast(5))
 
     LaunchedEffect(state.macAddress, state.eqProfile) {
-        if (!hasUserEdited) {
+        if (
+            !hasUserEdited &&
+            !hasAuditionedPreview &&
+            workbench.activeSlot == StudioCompareSlot.A &&
+            workbench.snapshotB == null &&
+            !workbench.canUndo &&
+            state.eqProfile != committedProfile
+        ) {
             committedProfile = state.eqProfile
-            draft = state.eqProfile
+            workbench = StudioWorkbenchState(draft = state.eqProfile)
             if (selectedBand >= state.eqProfile.bands.size) selectedBand = 0
         }
     }
 
     val latestMac by rememberUpdatedState(state.macAddress)
     val latestOnPreviewProfile by rememberUpdatedState(onLivePreviewProfile)
+    val latestSynopsysNeedsRestore by rememberUpdatedState(
+        dspContract.supportsTrueHardwareBypass &&
+            state.isUsbDevice &&
+            (state.usbHardwareEqBypassed || workbench.activeSlot == StudioCompareSlot.BYPASS),
+    )
     DisposableEffect(state.macAddress) {
         val macAtEffectStart = state.macAddress
         onDispose {
-            if (hasUserEdited && latestMac == macAtEffectStart) {
+            if ((hasUserEdited || hasAuditionedPreview) && latestMac == macAtEffectStart) {
+                isExitingStudio = true
                 hasUserEdited = false
+                hasAuditionedPreview = false
+                if (latestSynopsysNeedsRestore) {
+                    UsbEchoAClient.setSynopsysEqEnabled(true)
+                }
                 latestOnPreviewProfile(committedProfile)
             }
         }
     }
 
     fun handleExit() {
-        if (hasUserEdited) {
-            // Discard unsaved live preview and restore the last committed EQ on hardware + store
+        isExitingStudio = true
+        if (hasUserEdited || hasAuditionedPreview) {
+            // Discard unsaved live preview / Off bypass audition and restore the last committed EQ on hardware + store
             hasUserEdited = false
+            hasAuditionedPreview = false
+            if (latestSynopsysNeedsRestore) {
+                UsbEchoAClient.setSynopsysEqEnabled(true)
+            }
             onLivePreviewProfile(committedProfile)
         }
         onBack()
     }
 
-    BackHandler(enabled = hasUserEdited) {
+    BackHandler(enabled = hasUserEdited || hasAuditionedPreview) {
         handleExit()
     }
 
-    val effectiveProfile = remember(draft) { draft.withAutoPreamp() }
+    val (effectiveProfile, headroomReport) = remember(workbench, dspContract) {
+        workbench.activeAuditionProfile(dspContract)
+    }
+    val residualRmseDb = remember(effectiveProfile, originalCurve, targetCurve, dspContract.sampleRateHz) {
+        val tgt = targetCurve ?: return@remember null
+        StudioDspEngine.computeResidualRmseDb(
+            profile = effectiveProfile,
+            originalAt = { f -> originalCurve?.splAt(f) ?: 0.0 },
+            targetAt = { f -> tgt.splAt(f) },
+            sampleRateHz = dspContract.sampleRateHz,
+        )
+    }
 
-    // Real-time live EQ auditioning: debounced 160ms write directly to earbuds!
-    LaunchedEffect(effectiveProfile, hasUserEdited) {
-        if (!hasUserEdited) return@LaunchedEffect
+    // Real-time live EQ auditioning: debounced 160ms write directly to earbuds/DAC (or true Synopsys HW bypass)
+    LaunchedEffect(effectiveProfile, workbench.activeSlot, dspContract.supportsTrueHardwareBypass) {
+        if (isExitingStudio) return@LaunchedEffect
+        if (dspContract.supportsTrueHardwareBypass && state.isUsbDevice) {
+            if (workbench.activeSlot == StudioCompareSlot.BYPASS) {
+                hasAuditionedPreview = true
+                UsbEchoAClient.setSynopsysEqEnabled(false)
+                return@LaunchedEffect
+            } else if (state.usbHardwareEqBypassed) {
+                hasAuditionedPreview = true
+                UsbEchoAClient.setSynopsysEqEnabled(true)
+            }
+        }
+        if (!hasUserEdited && !hasAuditionedPreview && workbench.activeSlot == StudioCompareSlot.A) return@LaunchedEffect
+        hasAuditionedPreview = true
         delay(160)
-        onLivePreviewProfile(effectiveProfile)
+        if (!isExitingStudio) {
+            onLivePreviewProfile(effectiveProfile)
+        }
     }
 
     // Spring-animated curve & faders
@@ -347,14 +471,34 @@ fun SoundStudioScreen(
     val animatedProfile = PeEqCodec.Profile(animPreamp, animatedBands)
     val activeBand = draft.bands.getOrNull(selectedBand)
 
-    fun updateBand(index: Int, next: PeEqCodec.Band) {
-        val list = draft.bands.toMutableList()
+    fun updateBand(index: Int, next: PeEqCodec.Band, recordUndo: Boolean = true) {
+        if (index in workbench.lockedBands) return
+        val list = workbench.draft.bands.toMutableList()
         if (index in list.indices) {
             list[index] = next
-            draft = draft.copy(bands = list)
+            workbench = workbench.editDraft(workbench.draft.copy(bands = list), recordUndo = recordUndo)
             hasUserEdited = true
         }
     }
+
+    StudioPreampHeadroomDialog(
+        show = showPreampDialog,
+        manualEnabled = workbench.manualPreampEnabled,
+        manualPreampDb = if (workbench.manualPreampEnabled) workbench.manualPreampDb else headroomReport.recommendedPreampDb,
+        headroomReport = headroomReport,
+        onToggleManual = { enabled ->
+            workbench = workbench.copy(
+                manualPreampEnabled = enabled,
+                manualPreampDb = if (enabled) headroomReport.appliedPreampDb else 0f,
+            )
+            hasUserEdited = true
+        },
+        onChangeManualDb = { db ->
+            workbench = workbench.copy(manualPreampEnabled = true, manualPreampDb = db)
+            hasUserEdited = true
+        },
+        onDismiss = { showPreampDialog = false },
+    )
 
     StudioHelpDialog(
         show = showHelpDialog,
@@ -374,6 +518,8 @@ fun SoundStudioScreen(
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             committedProfile = effectiveProfile
             hasUserEdited = false
+            hasAuditionedPreview = false
+            onSelectTargetId(activeTargetId)
             onApplyProfile(effectiveProfile)
         },
     )
@@ -507,7 +653,7 @@ fun SoundStudioScreen(
                     ThemedSecondaryButton(
                         text = stringResource(R.string.action_cancel),
                         onClick = { showSaveDialog = false },
-                        height = 42.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                     ThemedPrimaryButton(
@@ -517,7 +663,7 @@ fun SoundStudioScreen(
                             presetNameInput = ""
                             showSaveDialog = false
                         },
-                        height = 42.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -529,20 +675,21 @@ fun SoundStudioScreen(
         TargetResponseLibrarySheet(
             entries = catalogEntries,
             savedPresets = savedPresets,
-            selectedTargetId = lastTargetId,
+            selectedTargetId = activeTargetId,
             selectedSavedPresetId = lastSavedPresetId,
             isLoading = loadingCatalog,
             errorMessage = catalogError,
             onRetry = onReloadCatalog,
             onSelectOnlineEntry = { entry ->
                 showTargetSheet = false
-                onSelectTargetId(entry.id)
+                activeTargetId = entry.id
                 scope.launch {
                     loadingTarget = true
                     val loaded = TargetLibraryRepository.loadCurve(entry)
                     loadingTarget = false
-                    if (loaded != null) {
+                    if (activeTargetId == entry.id && loaded != null) {
                         targetCurve = loaded
+                        loadedTargetId = entry.id
                     }
                 }
             },
@@ -550,9 +697,15 @@ fun SoundStudioScreen(
                 val adapted = SquiglinkEqParser.adaptProfileToBandCount(
                     PeEqCodec.Profile(saved.preampDb, saved.bands),
                     hardwareBandCount,
+                    contract = dspContract,
                 )
-                draft = adapted
+                workbench = workbench.editDraft(adapted).copy(
+                    manualPreampEnabled = true,
+                    manualPreampDb = adapted.preampDb,
+                )
                 if (selectedBand >= adapted.bands.size) selectedBand = 0
+                activeTargetId = null
+                loadedTargetId = null
                 targetCurve = null
                 importStatusNote = if (saved.bands.size != adapted.bands.size) {
                     context.getString(R.string.studio_status_adapted, saved.name, saved.bands.size, adapted.bands.size)
@@ -567,18 +720,66 @@ fun SoundStudioScreen(
         )
     }
 
+    StudioToolsSheet(
+        show = showStudioToolsSheet,
+        workbench = workbench,
+        contract = dspContract,
+        headroomReport = headroomReport,
+        onUndo = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            workbench = workbench.undo()
+            hasUserEdited = true
+        },
+        onRedo = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            workbench = workbench.redo()
+            hasUserEdited = true
+        },
+        onCopyOtherSlot = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            workbench = workbench.copyActiveToOtherSlot()
+        },
+        onResetFlat = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val next = PeEqCodec.defaultPreviewProfile(draft.bands.size)
+            workbench = workbench.editDraft(next).copy(
+                manualPreampEnabled = true,
+                manualPreampDb = 0f,
+            )
+            selectedBand = selectedBand.coerceIn(0, (next.bands.size - 1).coerceAtLeast(0))
+            hasUserEdited = true
+        },
+        onOpenPreamp = { showPreampDialog = true },
+        onOpenImportExport = { showImportExportSheet = true },
+        onOpenHelp = { showHelpDialog = true },
+        onDismiss = { showStudioToolsSheet = false },
+    )
+
     if (showImportExportSheet) {
         SquiglinkImportExportSheet(
             deviceName = state.deviceName,
             hardwareBandCount = hardwareBandCount,
-            peakingOnly = false,
+            peakingOnly = !dspContract.allowsShelves,
             currentProfile = effectiveProfile,
             onImported = { parsed ->
-                draft = parsed.profile
-                if (selectedBand >= parsed.profile.bands.size) selectedBand = 0
+                val compiled = StudioDspEngine.compileProfileToContract(parsed.profile, dspContract)
+                workbench = workbench.editDraft(compiled).copy(
+                    manualPreampEnabled = true,
+                    manualPreampDb = compiled.preampDb,
+                )
+                if (selectedBand >= compiled.bands.size) selectedBand = 0
+                activeTargetId = null
+                loadedTargetId = null
                 targetCurve = null
                 hasUserEdited = true
-                importStatusNote = parsed.adaptedNote
+                importStatusNote = when {
+                    parsed.rawBandCount > compiled.bands.size ->
+                        context.getString(R.string.studio_status_imported_downsampled, parsed.rawBandCount, compiled.bands.size)
+                    parsed.rawBandCount < compiled.bands.size ->
+                        context.getString(R.string.studio_status_imported_partial, parsed.rawBandCount, compiled.bands.size)
+                    else ->
+                        context.getString(R.string.studio_status_imported_exact, parsed.rawBandCount)
+                }
                 if (!parsed.suggestedName.isNullOrBlank()) {
                     presetNameInput = parsed.suggestedName
                 }
@@ -600,6 +801,17 @@ fun SoundStudioScreen(
                 bandNumber = idx + 1,
                 band = bandToEdit,
                 field = field,
+                isLocked = idx in workbench.lockedBands,
+                isMuted = idx in workbench.mutedBands,
+                onToggleLock = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    workbench = workbench.toggleBandLock(idx)
+                },
+                onToggleMute = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    workbench = workbench.toggleBandMute(idx)
+                    hasUserEdited = true
+                },
                 onDismiss = { editingBandField = null },
                 onCommit = { updated ->
                     selectedBand = idx
@@ -732,17 +944,38 @@ fun SoundStudioScreen(
                                 }
                             }
                         }
+                        val subtitleText = targetCurve?.let { tgt ->
+                            val base = stringResource(R.string.studio_target_subtitle, tgt.name)
+                            if (dspContract.supportsPreamp) {
+                                "$base · ${formatStudioDb(headroomReport.appliedPreampDb)}"
+                            } else {
+                                base
+                            }
+                        } ?: if (!dspContract.supportsPreamp) {
+                            stringResource(R.string.studio_no_hw_preamp_subtitle, effectiveProfile.bands.size)
+                        } else {
+                            stringResource(R.string.studio_preamp_subtitle, formatStudioDb(headroomReport.appliedPreampDb), effectiveProfile.bands.size)
+                        }
+                        val subClipShape = RoundedCornerShape(6.dp)
+                        val clipErrorColor = if (tokens.isDark) Color(0xFFFF6B70) else MaterialTheme.colorScheme.error
                         Text(
-                            text = targetCurve?.let { stringResource(R.string.studio_target_subtitle, it.name) }
-                                ?: stringResource(R.string.studio_preamp_subtitle, formatStudioDb(effectiveProfile.preampDb), effectiveProfile.bands.size),
+                            text = subtitleText,
                             style = if (style == AppThemeStyle.EXPRESSIVE || style == AppThemeStyle.HYPEROS) {
                                 MaterialTheme.typography.labelMedium
                             } else {
                                 MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont)
                             },
-                            color = tokens.fgSecondary,
+                            color = if (headroomReport.isClipping) clipErrorColor else tokens.fgSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = if (dspContract.supportsPreamp) {
+                                Modifier
+                                    .clip(subClipShape)
+                                    .clickable { showPreampDialog = true }
+                                    .padding(end = 4.dp, top = 1.dp, bottom = 1.dp)
+                            } else {
+                                Modifier
+                            },
                         )
                     }
                 }
@@ -752,113 +985,24 @@ fun SoundStudioScreen(
                 } else {
                     val btnSize = if (style == AppThemeStyle.EXPRESSIVE) 48.dp else if (isWideLayout) 40.dp else 44.dp
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StudioHeaderIconButton(
-                            icon = Icons.Rounded.FileOpen,
-                            contentDescription = stringResource(R.string.cd_import_export_eq),
-                            size = btnSize,
-                            onClick = { showImportExportSheet = true },
-                        )
-                        StudioHeaderIconButton(
-                            icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                            contentDescription = stringResource(R.string.cd_sound_studio_guide),
-                            size = btnSize,
-                            onClick = { showHelpDialog = true },
-                        )
-                    }
-                }
-            }
-
-            // Full-width wrapping status banner for Squiglink / Preset import feedback (never ellipsizes)
-            importStatusNote?.let { note ->
-                Surface(
-                    shape = when (style) {
-                        AppThemeStyle.EXPRESSIVE -> MaterialTheme.shapes.large
-                        AppThemeStyle.HYPEROS -> miuixShape(14.dp)
-                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> RoundedCornerShape(tokens.innerRadius)
-                    },
-                    color = when (style) {
-                        AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.secondaryContainer
-                        AppThemeStyle.HYPEROS -> tokens.accentFill
-                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> tokens.cardElevated
-                    },
-                    border = when (style) {
-                        AppThemeStyle.EXPRESSIVE, AppThemeStyle.HYPEROS -> null
-                        AppThemeStyle.STUDIO -> BorderStroke(0.5.dp, tokens.accent.copy(alpha = 0.55f))
-                        AppThemeStyle.MONOLITH -> BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f))
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(contentHorizPad),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = if (style == AppThemeStyle.EXPRESSIVE || style == AppThemeStyle.HYPEROS) {
-                                    MaterialTheme.typography.labelMedium.fontFamily
-                                } else {
-                                    tokens.monoFont
+                        if (workbench.canUndo) {
+                            StudioHeaderIconButton(
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = stringResource(R.string.studio_undo),
+                                size = btnSize,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    workbench = workbench.undo()
+                                    hasUserEdited = true
                                 },
-                            ),
-                            color = when (style) {
-                                AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.onSecondaryContainer
-                                AppThemeStyle.HYPEROS -> tokens.accent
-                                AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> tokens.fgPrimary
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (style == AppThemeStyle.EXPRESSIVE) {
-                            IconButton(
-                                onClick = { importStatusNote = null },
-                                shapes = IconButtonDefaults.shapes(),
-                                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_dismiss_note),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else if (style == AppThemeStyle.HYPEROS) {
-                            MiuixIconButton(
-                                onClick = { importStatusNote = null },
-                                minWidth = 32.dp,
-                                minHeight = 32.dp,
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_dismiss_note),
-                                    tint = tokens.accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            val isMonolith = style == AppThemeStyle.MONOLITH
-                            Surface(
-                                onClick = { importStatusNote = null },
-                                shape = RoundedCornerShape(6.dp),
-                                color = tokens.track,
-                                border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_dismiss_note),
-                                        tint = tokens.fgSecondary,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                            }
+                            )
                         }
+                        StudioHeaderIconButton(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.studio_tools_title),
+                            size = btnSize,
+                            onClick = { showStudioToolsSheet = true },
+                        )
                     }
                 }
             }
@@ -893,135 +1037,202 @@ fun SoundStudioScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        when (style) {
-                            AppThemeStyle.EXPRESSIVE -> {
-                                LegendChip(
-                                    label = stringResource(R.string.studio_legend_active),
-                                    container = MaterialTheme.colorScheme.primaryContainer,
-                                    content = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                if (originalCurve != null) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            when (style) {
+                                AppThemeStyle.EXPRESSIVE -> {
                                     LegendChip(
-                                        label = stringResource(R.string.studio_legend_original),
-                                        container = MaterialTheme.colorScheme.secondaryContainer,
-                                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        label = stringResource(R.string.studio_legend_active),
+                                        container = MaterialTheme.colorScheme.primaryContainer,
+                                        content = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
+                                    if (originalCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_original),
+                                            container = MaterialTheme.colorScheme.secondaryContainer,
+                                            content = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                    if (targetCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_target),
+                                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                                            content = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                    }
                                 }
-                                if (targetCurve != null) {
+                                AppThemeStyle.HYPEROS -> {
+                                    val chipShape = miuixShape(8.dp)
                                     LegendChip(
-                                        label = stringResource(R.string.studio_legend_target),
-                                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                                        content = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    )
-                                }
-                            }
-                            AppThemeStyle.HYPEROS -> {
-                                val chipShape = miuixShape(8.dp)
-                                LegendChip(
-                                    label = stringResource(R.string.studio_legend_active),
-                                    container = tokens.accent,
-                                    content = Color.White,
-                                    customShape = chipShape,
-                                )
-                                if (originalCurve != null) {
-                                    LegendChip(
-                                        label = stringResource(R.string.studio_legend_original),
-                                        container = tokens.track,
-                                        content = tokens.fgSecondary,
+                                        label = stringResource(R.string.studio_legend_active),
+                                        container = tokens.accent,
+                                        content = tokens.accentOn,
                                         customShape = chipShape,
                                     )
+                                    if (originalCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_original),
+                                            container = tokens.track,
+                                            content = tokens.fgSecondary,
+                                            customShape = chipShape,
+                                        )
+                                    }
+                                    if (targetCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_target),
+                                            container = tokens.accentFill,
+                                            content = tokens.accent,
+                                            customShape = chipShape,
+                                        )
+                                    }
                                 }
-                                if (targetCurve != null) {
+                                AppThemeStyle.STUDIO -> {
+                                    val studioChipShape = RoundedCornerShape(6.dp)
                                     LegendChip(
-                                        label = stringResource(R.string.studio_legend_target),
+                                        label = stringResource(R.string.studio_legend_active),
                                         container = tokens.accentFill,
-                                        content = tokens.accent,
-                                        customShape = chipShape,
-                                    )
-                                }
-                            }
-                            AppThemeStyle.STUDIO -> {
-                                val studioChipShape = RoundedCornerShape(6.dp)
-                                LegendChip(
-                                    label = stringResource(R.string.studio_legend_active),
-                                    container = tokens.accentFill,
-                                    content = tokens.accent,
-                                    borderColor = tokens.border,
-                                    mono = true,
-                                    customShape = studioChipShape,
-                                )
-                                if (originalCurve != null) {
-                                    LegendChip(
-                                        label = stringResource(R.string.studio_legend_original),
-                                        container = tokens.track,
-                                        content = tokens.fgSecondary,
+                                        content = if (tokens.isDark) tokens.accent else MaterialTheme.colorScheme.onPrimaryContainer,
                                         borderColor = tokens.border,
                                         mono = true,
                                         customShape = studioChipShape,
                                     )
+                                    if (originalCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_original),
+                                            container = tokens.track,
+                                            content = tokens.fgSecondary,
+                                            borderColor = tokens.border,
+                                            mono = true,
+                                            customShape = studioChipShape,
+                                        )
+                                    }
+                                    if (targetCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_target),
+                                            container = tokens.track,
+                                            content = tokens.accentBright,
+                                            borderColor = tokens.border,
+                                            mono = true,
+                                            customShape = studioChipShape,
+                                        )
+                                    }
                                 }
-                                if (targetCurve != null) {
+                                AppThemeStyle.MONOLITH -> {
                                     LegendChip(
-                                        label = stringResource(R.string.studio_legend_target),
-                                        container = tokens.track,
-                                        content = tokens.accentBright,
-                                        borderColor = tokens.border,
+                                        label = stringResource(R.string.studio_legend_active_mono),
+                                        container = tokens.accent,
+                                        content = tokens.accentOn,
+                                        sharp = true,
                                         mono = true,
-                                        customShape = studioChipShape,
                                     )
+                                    if (originalCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_original_mono),
+                                            container = tokens.track,
+                                            content = tokens.fgSecondary,
+                                            borderColor = tokens.border,
+                                            sharp = true,
+                                            mono = true,
+                                        )
+                                    }
+                                    if (targetCurve != null) {
+                                        LegendChip(
+                                            label = stringResource(R.string.studio_legend_target_mono),
+                                            container = tokens.track,
+                                            content = tokens.fgPrimary,
+                                            borderColor = tokens.border,
+                                            sharp = true,
+                                            mono = true,
+                                        )
+                                    }
                                 }
                             }
-                            AppThemeStyle.MONOLITH -> {
+                            if (residualRmseDb != null) {
                                 LegendChip(
-                                    label = stringResource(R.string.studio_legend_active_mono),
-                                    container = tokens.accent,
-                                    content = Color.White,
-                                    sharp = true,
+                                    label = stringResource(R.string.studio_rmse_badge, residualRmseDb),
+                                    container = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.secondaryContainer else tokens.track,
+                                    content = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.onSecondaryContainer else tokens.accent,
+                                    borderColor = if (style == AppThemeStyle.STUDIO || style == AppThemeStyle.MONOLITH) tokens.border else null,
+                                    sharp = style == AppThemeStyle.MONOLITH,
                                     mono = true,
                                 )
-                                if (originalCurve != null) {
-                                    LegendChip(
-                                        label = stringResource(R.string.studio_legend_original_mono),
-                                        container = tokens.track,
-                                        content = tokens.fgSecondary,
-                                        borderColor = tokens.border,
-                                        sharp = true,
-                                        mono = true,
-                                    )
-                                }
-                                if (targetCurve != null) {
-                                    LegendChip(
-                                        label = stringResource(R.string.studio_legend_target_mono),
-                                        container = tokens.track,
-                                        content = tokens.fgPrimary,
-                                        borderColor = tokens.border,
-                                        sharp = true,
-                                        mono = true,
-                                    )
-                                }
+                            }
+                        }
+                        CompactGraphComparePill(
+                            activeSlot = workbench.activeSlot,
+                            onSelectSlot = { slot ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                workbench = workbench.switchSlot(slot)
+                            },
+                        )
+                    }
+
+                    val showReadOnlyOverlay = state.isConnected && !state.isUsbDevice && !state.eqHardwareEditable && !readOnlyClonedEditable
+                    val graphModifier = when {
+                        isTabletPortrait -> Modifier
+                            .fillMaxWidth()
+                            .height((posture.screenHeightDp * 0.22f).dp.coerceIn(190.dp, 280.dp))
+                        frGraphFillHeight -> Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                        else -> Modifier
+                            .fillMaxWidth()
+                            .height(if (posture.screenHeightDp < 840) 152.dp else 170.dp)
+                    }
+                    Box(modifier = graphModifier) {
+                        val isBypassAudition = workbench.activeSlot == StudioCompareSlot.BYPASS
+                        AudiophileFrGraph(
+                            profile = animatedProfile,
+                            originalCurve = originalCurve,
+                            targetCurve = targetCurve,
+                            selectedBand = if (isBypassAudition) -1 else selectedBand,
+                            sampleRateHz = dspContract.sampleRateHz,
+                            onSelectBand = if (isBypassAudition) null else { idx -> selectedBand = idx },
+                            onDragBand = if (isBypassAudition) null else { idx, newFreq, newGain ->
+                                val cur = draft.bands.getOrNull(idx) ?: return@AudiophileFrGraph
+                                selectedBand = idx
+                                updateBand(idx, cur.copy(freq = newFreq, gainDb = newGain), recordUndo = false)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (showReadOnlyOverlay) {
+                            val roShape = when (style) {
+                                AppThemeStyle.EXPRESSIVE -> CircleShape
+                                AppThemeStyle.HYPEROS -> miuixShape(10.dp)
+                                AppThemeStyle.STUDIO -> RoundedCornerShape(8.dp)
+                                AppThemeStyle.MONOLITH -> RoundedCornerShape(4.dp)
+                            }
+                            Surface(
+                                onClick = {
+                                    val refit = StudioDspEngine.compileProfileToContract(workbench.draft, dspContract)
+                                    workbench = workbench.editDraft(refit)
+                                    readOnlyClonedEditable = true
+                                    hasUserEdited = true
+                                },
+                                shape = roShape,
+                                color = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.primaryContainer else tokens.accent,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .clip(roShape),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.studio_readonly_pill),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
                             }
                         }
                     }
-
-                    AudiophileFrGraph(
-                        profile = animatedProfile,
-                        originalCurve = originalCurve,
-                        targetCurve = targetCurve,
-                        selectedBand = selectedBand,
-                        modifier = when {
-                            isTabletPortrait -> Modifier
-                                .fillMaxWidth()
-                                .height((posture.screenHeightDp * 0.22f).dp.coerceIn(190.dp, 280.dp))
-                            frGraphFillHeight -> Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                            else -> Modifier
-                                .fillMaxWidth()
-                                .height(174.dp)
-                        },
-                    )
 
                     val tickStyle = if (style == AppThemeStyle.EXPRESSIVE || style == AppThemeStyle.HYPEROS) {
                         MaterialTheme.typography.labelSmall
@@ -1190,13 +1401,19 @@ fun SoundStudioScreen(
                             tokens.card
                         },
                         contentPadding = PaddingValues(
-                            horizontal = 14.dp,
-                            vertical = if (isWideLayout) 6.dp else 10.dp,
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = if (isWideLayout) 6.dp else 8.dp,
+                            bottom = if (style == AppThemeStyle.EXPRESSIVE) {
+                                if (isWideLayout) 2.dp else 4.dp
+                            } else {
+                                if (isWideLayout) 6.dp else 10.dp
+                            },
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(if (isWideLayout) 4.dp else 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isWideLayout) 2.dp else 4.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1208,7 +1425,7 @@ fun SoundStudioScreen(
                                     AppThemeStyle.EXPRESSIVE -> {
                                         Box(
                                             modifier = Modifier
-                                                .size(48.dp)
+                                                .size(40.dp)
                                                 .clip(CircleShape)
                                                 .clickable { editingBandField = selectedBand to BandEditField.GAIN },
                                             contentAlignment = Alignment.Center,
@@ -1285,19 +1502,9 @@ fun SoundStudioScreen(
                                     }
                                 }
 
-                                val supportsExtendedFilters = state.isUsbDevice && (
-                                    state.usbCapabilities.protocolFamily == UsbProtocolFamily.SPV ||
-                                        state.usbCapabilities.protocolFamily == UsbProtocolFamily.SYNOPSYS
-                                    )
-                                val visibleFilters = if (supportsExtendedFilters) {
-                                    PeEqCodec.FilterType.entries
-                                } else {
-                                    listOf(
-                                        PeEqCodec.FilterType.PEAKING,
-                                        PeEqCodec.FilterType.LOW_SHELF,
-                                        PeEqCodec.FilterType.HIGH_SHELF,
-                                    )
-                                }
+                                val visibleFilters = PeEqCodec.FilterType.entries.filter { it in dspContract.supportedFilterTypes }
+                                    .ifEmpty { listOf(PeEqCodec.FilterType.PEAKING) }
+                                val supportsExtendedFilters = visibleFilters.size > 3
                                 if (style == AppThemeStyle.EXPRESSIVE) {
                                     ButtonGroup(
                                         overflowIndicator = {},
@@ -1380,8 +1587,8 @@ fun SoundStudioScreen(
                             }
 
                             val logMin = ln(20f)
-                            val logMax = ln(16000f)
-                            val freqPos = ((ln(activeBand.freq.coerceIn(20, 16000).toFloat()) - logMin) / (logMax - logMin))
+                            val logMax = ln(20000f)
+                            val freqPos = ((ln(activeBand.freq.coerceIn(20, 20000).toFloat()) - logMin) / (logMax - logMin))
                                 .coerceIn(0f, 1f)
 
                             val valuePillShape = when (style) {
@@ -1438,6 +1645,7 @@ fun SoundStudioScreen(
                                             shape = valuePillShape,
                                             color = valuePillBg,
                                             border = valuePillBorder,
+                                            modifier = Modifier.clip(valuePillShape),
                                         ) {
                                             Text(
                                                 text = if (activeBand.freq >= 1000) "${"%.2f".format(activeBand.freq / 1000f)} kHz" else "${activeBand.freq} Hz",
@@ -1450,11 +1658,11 @@ fun SoundStudioScreen(
                                     ThemedSlider(
                                         value = freqPos,
                                         onValueChange = { pos ->
-                                            val hz = exp(logMin + pos * (logMax - logMin)).roundToInt().coerceIn(20, 16000)
+                                            val hz = exp(logMin + pos * (logMax - logMin)).roundToInt().coerceIn(20, 20000)
                                             updateBand(selectedBand, activeBand.copy(freq = hz))
                                         },
                                         valueLabel = { pos ->
-                                            val hz = exp(logMin + pos * (logMax - logMin)).roundToInt().coerceIn(20, 16000)
+                                            val hz = exp(logMin + pos * (logMax - logMin)).roundToInt().coerceIn(20, 20000)
                                             if (hz >= 1000) String.format(Locale.US, "%.2f kHz", hz / 1000f) else "$hz Hz"
                                         },
                                     )
@@ -1478,6 +1686,7 @@ fun SoundStudioScreen(
                                             shape = valuePillShape,
                                             color = valuePillBg,
                                             border = valuePillBorder,
+                                            modifier = Modifier.clip(valuePillShape),
                                         ) {
                                             Text(
                                                 text = "%.2f".format(activeBand.q),
@@ -1493,7 +1702,7 @@ fun SoundStudioScreen(
                                             val q = (v * 10f).roundToInt() / 10f
                                             updateBand(selectedBand, activeBand.copy(q = q))
                                         },
-                                        valueRange = 0.4f..8.0f,
+                                        valueRange = 0.2f..12.0f,
                                         valueLabel = { q -> String.format(Locale.US, "Q %.2f", q) },
                                     )
                                 }
@@ -1540,16 +1749,27 @@ fun SoundStudioScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     expandedDockAction = StudioDockAction.AUTO_EQ
                                     val tgt = targetCurve
+                                    val lockedMap = workbench.lockedBands.mapNotNull { i ->
+                                        draft.bands.getOrNull(i)?.let { i to it }
+                                    }.toMap()
                                     val next = if (tgt != null) {
                                         PeEqCodec.autoEqMeasuredCurve(
                                             originalAt = { f -> originalCurve?.splAt(f) ?: 0.0 },
                                             targetAt = { f -> tgt.splAt(f) },
                                             bandCount = draft.bands.size,
+                                            contract = dspContract.copy(bandCount = draft.bands.size),
+                                            lockedBands = lockedMap,
                                         )
                                     } else {
-                                        PeEqCodec.autoEqToTarget(PeEqCodec.TargetCurve.VDSF, draft.bands.size)
+                                        PeEqCodec.autoEqMeasuredCurve(
+                                            originalAt = { 0.0 },
+                                            targetAt = { f -> PeEqCodec.targetCurveDb(PeEqCodec.TargetCurve.VDSF, f) },
+                                            bandCount = draft.bands.size,
+                                            contract = dspContract.copy(bandCount = draft.bands.size),
+                                            lockedBands = lockedMap,
+                                        )
                                     }
-                                    draft = next
+                                    workbench = workbench.editDraft(next).copy(manualPreampEnabled = false)
                                     selectedBand = selectedBand.coerceIn(0, (next.bands.size - 1).coerceAtLeast(0))
                                     hasUserEdited = true
                                 },
@@ -1559,24 +1779,6 @@ fun SoundStudioScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.AutoFixHigh,
                                     contentDescription = stringResource(StudioDockAction.AUTO_EQ.labelRes),
-                                )
-                            }
-                            Spacer(Modifier.width(iconBtnGap))
-                            FilledTonalIconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    expandedDockAction = StudioDockAction.RESET
-                                    val next = PeEqCodec.defaultPreviewProfile(draft.bands.size)
-                                    draft = next
-                                    selectedBand = selectedBand.coerceIn(0, (next.bands.size - 1).coerceAtLeast(0))
-                                    hasUserEdited = true
-                                },
-                                shapes = IconButtonDefaults.shapes(),
-                                modifier = Modifier.defaultMinSize(minWidth = iconBtnMinSize, minHeight = iconBtnMinSize),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(StudioDockAction.RESET.labelRes),
                                 )
                             }
                             Spacer(Modifier.width(iconBtnGap))
@@ -1632,23 +1834,27 @@ fun SoundStudioScreen(
                     val onAutoEqClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val tgt = targetCurve
+                        val lockedMap = workbench.lockedBands.mapNotNull { i ->
+                            draft.bands.getOrNull(i)?.let { i to it }
+                        }.toMap()
                         val next = if (tgt != null) {
                             PeEqCodec.autoEqMeasuredCurve(
                                 originalAt = { f -> originalCurve?.splAt(f) ?: 0.0 },
                                 targetAt = { f -> tgt.splAt(f) },
                                 bandCount = draft.bands.size,
+                                contract = dspContract.copy(bandCount = draft.bands.size),
+                                lockedBands = lockedMap,
                             )
                         } else {
-                            PeEqCodec.autoEqToTarget(PeEqCodec.TargetCurve.VDSF, draft.bands.size)
+                            PeEqCodec.autoEqMeasuredCurve(
+                                originalAt = { 0.0 },
+                                targetAt = { f -> PeEqCodec.targetCurveDb(PeEqCodec.TargetCurve.VDSF, f) },
+                                bandCount = draft.bands.size,
+                                contract = dspContract.copy(bandCount = draft.bands.size),
+                                lockedBands = lockedMap,
+                            )
                         }
-                        draft = next
-                        selectedBand = selectedBand.coerceIn(0, (next.bands.size - 1).coerceAtLeast(0))
-                        hasUserEdited = true
-                    }
-                    val onResetClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val next = PeEqCodec.defaultPreviewProfile(draft.bands.size)
-                        draft = next
+                        workbench = workbench.editDraft(next).copy(manualPreampEnabled = false)
                         selectedBand = selectedBand.coerceIn(0, (next.bands.size - 1).coerceAtLeast(0))
                         hasUserEdited = true
                     }
@@ -1716,12 +1922,6 @@ fun SoundStudioScreen(
                                             icon = Icons.Rounded.AutoFixHigh,
                                             label = stringResource(StudioDockAction.AUTO_EQ.labelRes),
                                             onClick = onAutoEqClick,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        StudioHyperOsBarAction(
-                                            icon = Icons.Rounded.Refresh,
-                                            label = stringResource(StudioDockAction.RESET.labelRes),
-                                            onClick = onResetClick,
                                             modifier = Modifier.weight(1f),
                                         )
                                         StudioHyperOsBarAction(
@@ -1803,23 +2003,18 @@ fun SoundStudioScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         StudioConsoleKeycap(
-                                            icon = Icons.Rounded.Refresh,
-                                            label = stringResource(StudioDockAction.RESET.labelRes),
-                                            onClick = onResetClick,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        StudioConsoleKeycap(
                                             icon = Icons.Rounded.BookmarkAdd,
                                             label = stringResource(StudioDockAction.SAVE.labelRes),
                                             onClick = onSaveClick,
                                             modifier = Modifier.weight(1f),
                                         )
+                                        val studioApplyShape = RoundedCornerShape(10.dp)
                                         Surface(
                                             onClick = onApplyClick,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = studioApplyShape,
                                             color = Color.Transparent,
                                             border = BorderStroke(0.5.dp, tokens.accentBright.copy(alpha = 0.65f)),
-                                            modifier = Modifier.height(48.dp),
+                                            modifier = Modifier.height(48.dp).clip(studioApplyShape),
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -1899,23 +2094,18 @@ fun SoundStudioScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         StudioMonolithKey(
-                                            icon = Icons.Rounded.Refresh,
-                                            label = stringResource(StudioDockAction.RESET.labelRes),
-                                            onClick = onResetClick,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        StudioMonolithKey(
                                             icon = Icons.Rounded.BookmarkAdd,
                                             label = stringResource(StudioDockAction.SAVE.labelRes),
                                             onClick = onSaveClick,
                                             modifier = Modifier.weight(1f),
                                         )
+                                        val monoApplyShape = RoundedCornerShape(8.dp)
                                         Surface(
                                             onClick = onApplyClick,
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = monoApplyShape,
                                             color = tokens.accent,
                                             border = BorderStroke(1.dp, tokens.accent),
-                                            modifier = Modifier.height(48.dp),
+                                            modifier = Modifier.height(48.dp).clip(monoApplyShape),
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(horizontal = if (isCompactDock) 9.dp else 13.dp),
@@ -2307,11 +2497,169 @@ fun SoundStudioScreen(
                 floatingDockBar()
             } else {
                 frGraphCard(Modifier.fillMaxWidth().then(contentHorizPad))
-                mixerDeckCard(Modifier.fillMaxWidth().weight(1f).then(contentHorizPad))
+                mixerDeckCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 156.dp).then(contentHorizPad))
                 Box(modifier = Modifier.fillMaxWidth().then(contentHorizPad)) {
                     bandSculptorCard()
                 }
                 floatingDockBar()
+            }
+        }
+
+        // Floating auto-dismissing & swipe-up-to-dismiss status popup (never shifts the FR graph or fader deck)
+        val reducedMotion = LocalReducedMotion.current
+        val bannerDensity = LocalDensity.current
+        val dismissThresholdPx = remember(bannerDensity) { with(bannerDensity) { 28.dp.toPx() } }
+        val maxDownDragPx = remember(bannerDensity) { with(bannerDensity) { 12.dp.toPx() } }
+        val bannerDragY = remember { Animatable(0f) }
+        var bannerDragging by remember { mutableStateOf(false) }
+
+        LaunchedEffect(importStatusNote) {
+            bannerDragY.snapTo(0f)
+            bannerDragging = false
+        }
+        LaunchedEffect(importStatusNote, bannerDragging) {
+            if (importStatusNote != null && !bannerDragging) {
+                kotlinx.coroutines.delay(2800L)
+                importStatusNote = null
+            }
+        }
+
+        val bannerEnter = when {
+            reducedMotion -> fadeIn(tween(120))
+            style == AppThemeStyle.EXPRESSIVE ->
+                slideInVertically(motion.fastSpatialSpec()) { -it / 2 } +
+                    scaleIn(motion.fastSpatialSpec(), initialScale = 0.92f) +
+                    fadeIn(motion.fastEffectsSpec())
+            style == AppThemeStyle.HYPEROS ->
+                slideInVertically(spring(dampingRatio = 0.85f, stiffness = 520f)) { -it } +
+                    fadeIn(tween(180))
+            style == AppThemeStyle.STUDIO ->
+                slideInVertically(tween(220, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) { -it / 3 } +
+                    fadeIn(tween(180))
+            else ->
+                slideInVertically(tween(130, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { -it / 4 } +
+                    fadeIn(tween(100))
+        }
+        val bannerExit = when {
+            reducedMotion -> fadeOut(tween(100))
+            style == AppThemeStyle.EXPRESSIVE ->
+                slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } +
+                    scaleOut(motion.fastSpatialSpec(), targetScale = 0.94f) +
+                    fadeOut(motion.fastEffectsSpec())
+            style == AppThemeStyle.HYPEROS ->
+                slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 620f)) { -it } +
+                    fadeOut(tween(140))
+            style == AppThemeStyle.STUDIO ->
+                slideOutVertically(tween(160, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f))) { -it / 3 } +
+                    fadeOut(tween(130))
+            else -> fadeOut(tween(90))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .statusBarsPadding()
+                .padding(
+                    start = outerHorizPad,
+                    end = outerHorizPad,
+                    top = if (isWideLayout) 56.dp else 66.dp,
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            AnimatedVisibility(
+                visible = importStatusNote != null,
+                enter = bannerEnter,
+                exit = bannerExit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(contentHorizPad),
+            ) {
+                Surface(
+                    shape = when (style) {
+                        AppThemeStyle.EXPRESSIVE -> MaterialTheme.shapes.large
+                        AppThemeStyle.HYPEROS -> miuixShape(16.dp)
+                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> RoundedCornerShape(tokens.innerRadius)
+                    },
+                    color = when (style) {
+                        AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.secondaryContainer
+                        AppThemeStyle.HYPEROS -> tokens.cardElevated
+                        AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> tokens.cardElevated
+                    },
+                    border = when (style) {
+                        AppThemeStyle.EXPRESSIVE -> null
+                        AppThemeStyle.HYPEROS -> BorderStroke(0.5.dp, tokens.border)
+                        AppThemeStyle.STUDIO -> BorderStroke(0.5.dp, tokens.accent.copy(alpha = 0.55f))
+                        AppThemeStyle.MONOLITH -> BorderStroke(1.dp, tokens.accent.copy(alpha = 0.75f))
+                    },
+                    shadowElevation = when (style) {
+                        AppThemeStyle.EXPRESSIVE -> 6.dp
+                        AppThemeStyle.HYPEROS -> 8.dp
+                        AppThemeStyle.STUDIO -> 6.dp
+                        AppThemeStyle.MONOLITH -> 0.dp
+                    },
+                    tonalElevation = if (style == AppThemeStyle.EXPRESSIVE) 3.dp else 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationY = bannerDragY.value
+                            alpha = if (bannerDragY.value < 0f) {
+                                (1f + bannerDragY.value / (dismissThresholdPx * 3f)).coerceIn(0.35f, 1f)
+                            } else {
+                                1f
+                            }
+                        }
+                        .pointerInput(importStatusNote) {
+                            detectVerticalDragGestures(
+                                onDragStart = { bannerDragging = true },
+                                onDragCancel = {
+                                    bannerDragging = false
+                                    scope.launch {
+                                        bannerDragY.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 600f))
+                                    }
+                                },
+                                onDragEnd = {
+                                    bannerDragging = false
+                                    if (bannerDragY.value <= -dismissThresholdPx) {
+                                        importStatusNote = null
+                                    } else {
+                                        scope.launch {
+                                            bannerDragY.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 600f))
+                                        }
+                                    }
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val cur = bannerDragY.value
+                                    val next = if (cur + dragAmount > 0f) {
+                                        (cur + dragAmount * 0.15f).coerceAtMost(maxDownDragPx)
+                                    } else {
+                                        cur + dragAmount
+                                    }
+                                    scope.launch { bannerDragY.snapTo(next) }
+                                },
+                            )
+                        },
+                ) {
+                    Text(
+                        text = lastImportStatusNote,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = if (style == AppThemeStyle.EXPRESSIVE || style == AppThemeStyle.HYPEROS) {
+                                MaterialTheme.typography.labelMedium.fontFamily
+                            } else {
+                                tokens.monoFont
+                            },
+                        ),
+                        color = when (style) {
+                            AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.onSecondaryContainer
+                            AppThemeStyle.HYPEROS -> tokens.accent
+                            AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> tokens.fgPrimary
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
     }
@@ -2340,11 +2688,12 @@ private fun StudioHeaderIconButton(
             }
         }
         AppThemeStyle.HYPEROS -> {
+            val btnShape = miuixShape(14.dp)
             Surface(
                 onClick = onClick,
-                shape = miuixShape(14.dp),
+                shape = btnShape,
                 color = tokens.card,
-                modifier = Modifier.size(size),
+                modifier = Modifier.size(maxOf(size, 44.dp)).clip(btnShape),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -2357,12 +2706,13 @@ private fun StudioHeaderIconButton(
             }
         }
         AppThemeStyle.STUDIO -> {
+            val btnShape = RoundedCornerShape(10.dp)
             Surface(
                 onClick = onClick,
-                shape = RoundedCornerShape(10.dp),
+                shape = btnShape,
                 color = tokens.cardElevated,
                 border = BorderStroke(0.5.dp, tokens.border),
-                modifier = Modifier.size(size),
+                modifier = Modifier.size(maxOf(size, 44.dp)).clip(btnShape),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -2375,12 +2725,13 @@ private fun StudioHeaderIconButton(
             }
         }
         AppThemeStyle.MONOLITH -> {
+            val btnShape = RoundedCornerShape(tokens.innerRadius)
             Surface(
                 onClick = onClick,
-                shape = RoundedCornerShape(tokens.innerRadius),
+                shape = btnShape,
                 color = tokens.card,
                 border = BorderStroke(1.dp, tokens.border),
-                modifier = Modifier.size(size),
+                modifier = Modifier.size(maxOf(size, 44.dp)).clip(btnShape),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -2580,12 +2931,13 @@ private fun StudioConsoleKeycap(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MoondropDesign.tokens
+    val keyShape = RoundedCornerShape(10.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = keyShape,
         color = tokens.track,
         border = BorderStroke(0.5.dp, tokens.border),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(48.dp).clip(keyShape),
     ) {
         Column(
             modifier = Modifier
@@ -2625,12 +2977,13 @@ private fun StudioMonolithKey(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MoondropDesign.tokens
+    val keyShape = RoundedCornerShape(8.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
+        shape = keyShape,
         color = tokens.card,
         border = BorderStroke(1.dp, tokens.border),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(48.dp).clip(keyShape),
     ) {
         Column(
             modifier = Modifier
@@ -2690,7 +3043,6 @@ private fun StudioNativeDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .imePadding()
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -2881,7 +3233,7 @@ private fun ExpressiveCapsuleFader(
 
     var heightPx by remember { mutableIntStateOf(1) }
     val minGain = -12f
-    val maxGain = 6f
+    val maxGain = 12f
     val norm = ((animatedGainDb - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
     val zeroNorm = ((0f - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
 
@@ -2895,7 +3247,7 @@ private fun ExpressiveCapsuleFader(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val gainSign = if (band.gainDb > 0.05f) "+" else ""
         val gainPillShape = when (style) {
@@ -2922,11 +3274,14 @@ private fun ExpressiveCapsuleFader(
             AppThemeStyle.MONOLITH -> if (isSelected) Color.White else tokens.fgSecondary
         }
 
-        Surface(
-            onClick = onEditNumeric,
-            shape = gainPillShape,
-            color = gainPillBg,
-            border = gainPillBorder,
+        Box(
+            modifier = Modifier
+                .clip(gainPillShape)
+                .background(gainPillBg)
+                .then(if (gainPillBorder != null) Modifier.border(gainPillBorder, gainPillShape) else Modifier)
+                .clickable(onClick = onEditNumeric)
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "$gainSign${"%.1f".format(band.gainDb)}",
@@ -2941,7 +3296,6 @@ private fun ExpressiveCapsuleFader(
                 color = gainPillFg,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             )
         }
 
@@ -3266,6 +3620,7 @@ private fun ExpressiveCapsuleFader(
             },
             maxLines = 1,
             softWrap = false,
+            modifier = Modifier.padding(vertical = 2.dp),
         )
     }
 }
@@ -3281,6 +3636,9 @@ internal fun AudiophileFrGraph(
     originalCurve: MeasuredCurve?,
     targetCurve: MeasuredCurve?,
     selectedBand: Int,
+    sampleRateHz: Double = 48000.0,
+    onSelectBand: ((Int) -> Unit)? = null,
+    onDragBand: ((Int, Int, Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val style = MoondropDesign.style
@@ -3401,7 +3759,105 @@ internal fun AudiophileFrGraph(
                 .weight(1f)
                 .fillMaxHeight(),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(vertical = 6.dp, horizontal = 4.dp)) {
+            var canvasWidthPx by remember { mutableIntStateOf(1) }
+            var canvasHeightPx by remember { mutableIntStateOf(1) }
+            var draggingBandIdx by remember { mutableIntStateOf(-1) }
+            val haptics = LocalHapticFeedback.current
+            val latestProfile by rememberUpdatedState(profile)
+            val latestOriginal by rememberUpdatedState(originalCurve)
+            val latestOnSelectBand by rememberUpdatedState(onSelectBand)
+            val latestOnDragBand by rememberUpdatedState(onDragBand)
+            val isDraggingActive = draggingBandIdx == selectedBand && selectedBand >= 0
+            val activeHaloRadius by animateDpAsState(
+                targetValue = if (isDraggingActive) 19.dp else 14.dp,
+                label = "frHaloRadius",
+            )
+            val activeMonolithReticleHalf by animateDpAsState(
+                targetValue = if (isDraggingActive) 14.dp else 10.5.dp,
+                label = "frMonolithReticle",
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                    .onSizeChanged {
+                        canvasWidthPx = it.width.coerceAtLeast(1)
+                        canvasHeightPx = it.height.coerceAtLeast(1)
+                    }
+                    .then(
+                        if (onSelectBand != null || onDragBand != null) {
+                            Modifier.pointerInput(hasMeasured, sampleRateHz) {
+                                val minDbLocal = if (hasMeasured) -27.0 else -12.0
+                                val maxDbLocal = if (hasMeasured) 18.0 else 12.0
+                                val logMinLocal = ln(20.0)
+                                val logMaxLocal = ln(20000.0)
+                                val hitRadiusPx = 30.dp.toPx()
+                                val hitRadiusSq = hitRadiusPx * hitRadiusPx
+                                val dragDeadzonePx = 3.dp.toPx()
+                                val dragDeadzoneSq = dragDeadzonePx * dragDeadzonePx
+
+                                fun nearestBand(offset: Offset): Int {
+                                    val w = canvasWidthPx.toFloat()
+                                    val h = canvasHeightPx.toFloat()
+                                    var bestIdx = -1
+                                    var bestDistSq = hitRadiusSq
+                                    latestProfile.bands.forEachIndexed { idx, band ->
+                                        val hz = band.freq.toDouble()
+                                        val bx = (w * ((ln(hz.coerceIn(20.0, 20000.0)) - logMinLocal) / (logMaxLocal - logMinLocal))).toFloat()
+                                        val db = (latestOriginal?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(latestProfile, hz, sampleRateHz)
+                                        val by = (h * (1.0 - ((db - minDbLocal) / (maxDbLocal - minDbLocal)).coerceIn(0.0, 1.0))).toFloat()
+                                        val dx = offset.x - bx
+                                        val dy = offset.y - by
+                                        val d2 = dx * dx + dy * dy
+                                        if (d2 < bestDistSq) {
+                                            bestDistSq = d2
+                                            bestIdx = idx
+                                        }
+                                    }
+                                    return bestIdx
+                                }
+
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val hit = nearestBand(down.position)
+                                    if (hit < 0) return@awaitEachGesture
+                                    draggingBandIdx = hit
+                                    latestOnSelectBand?.invoke(hit)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    var hasMoved = false
+                                    try {
+                                        drag(down.id) { change ->
+                                            val dragCallback = latestOnDragBand ?: return@drag
+                                            val pos = change.position
+                                            if (!hasMoved) {
+                                                val dx = pos.x - down.position.x
+                                                val dy = pos.y - down.position.y
+                                                if (dx * dx + dy * dy < dragDeadzoneSq) return@drag
+                                                hasMoved = true
+                                            }
+                                            change.consume()
+                                            val w = canvasWidthPx.toFloat()
+                                            val h = canvasHeightPx.toFloat()
+                                            val nx = (pos.x / w).coerceIn(0f, 1f)
+                                            val ny = (1f - (pos.y / h)).coerceIn(0f, 1f)
+                                            val newFreq = exp(logMinLocal + nx * (logMaxLocal - logMinLocal)).roundToInt().coerceIn(20, 20000)
+                                            val targetTotalDb = minDbLocal + ny * (maxDbLocal - minDbLocal)
+                                            val baseAtF = latestOriginal?.splAt(newFreq.toDouble()) ?: 0.0
+                                            val rawGain = (targetTotalDb - baseAtF).toFloat().coerceIn(-12f, 12f)
+                                            val snappedGain = (rawGain * 2f).roundToInt() / 2f
+                                            dragCallback(hit, newFreq, snappedGain)
+                                        }
+                                    } finally {
+                                        draggingBandIdx = -1
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 val w = size.width
                 val h = size.height
                 val minDb = if (hasMeasured) -27.0 else -12.0
@@ -3523,7 +3979,7 @@ internal fun AudiophileFrGraph(
                     val hz = 20.0 * 1000.0.pow(t)
                     val x = (w * t).toFloat()
                     val base = originalCurve?.splAt(hz) ?: 0.0
-                    val y = dbToY(base + PeEqCodec.magnitudeDb(profile, hz))
+                    val y = dbToY(base + PeEqCodec.magnitudeDb(profile, hz, sampleRateHz))
                     if (i == 0) {
                         curvePath.moveTo(x, y)
                         fillPath.moveTo(x, zeroY)
@@ -3600,12 +4056,26 @@ internal fun AudiophileFrGraph(
                     }
                 }
 
-                // Active band crosshair
+                // Active band individual biquad contribution + crosshair
                 if (selectedBand in profile.bands.indices) {
                     val ab = profile.bands[selectedBand]
+                    val soloProfile = PeEqCodec.Profile(0f, listOf(ab))
+                    val soloPath = Path()
+                    for (i in 0..steps) {
+                        val t = i.toDouble() / steps
+                        val hz = 20.0 * 1000.0.pow(t)
+                        val sx = (w * t).toFloat()
+                        val sy = dbToY((originalCurve?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(soloProfile, hz, sampleRateHz))
+                        if (i == 0) soloPath.moveTo(sx, sy) else soloPath.lineTo(sx, sy)
+                    }
+                    drawPath(
+                        path = soloPath,
+                        color = activeNodeColor.copy(alpha = 0.35f),
+                        style = Stroke(width = 1.8f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))),
+                    )
                     val hz = ab.freq.toDouble()
                     val ax = hzToX(hz)
-                    val ay = dbToY((originalCurve?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(profile, hz))
+                    val ay = dbToY((originalCurve?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(profile, hz, sampleRateHz))
                     drawLine(
                         color = activeNodeColor.copy(alpha = if (style == AppThemeStyle.MONOLITH) 0.72f else 0.45f),
                         start = Offset(ax, 0f),
@@ -3613,25 +4083,26 @@ internal fun AudiophileFrGraph(
                         strokeWidth = 1.4f,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
                     )
+                    val haloRadiusPx = activeHaloRadius.toPx()
                     when (style) {
                         AppThemeStyle.EXPRESSIVE -> {
                             drawCircle(
-                                color = activeNodeColor.copy(alpha = 0.25f),
-                                radius = 15f,
+                                color = activeNodeColor.copy(alpha = if (isDraggingActive) 0.30f else 0.22f),
+                                radius = haloRadiusPx,
                                 center = Offset(ax, ay),
                             )
                         }
                         AppThemeStyle.HYPEROS -> {
                             drawCircle(
-                                color = tokens.accent.copy(alpha = 0.22f),
-                                radius = 16f,
+                                color = tokens.accent.copy(alpha = if (isDraggingActive) 0.28f else 0.20f),
+                                radius = haloRadiusPx,
                                 center = Offset(ax, ay),
                             )
                         }
                         AppThemeStyle.STUDIO -> {
                             drawCircle(
-                                color = tokens.accent.copy(alpha = 0.26f),
-                                radius = 17f,
+                                color = tokens.accent.copy(alpha = if (isDraggingActive) 0.32f else 0.22f),
+                                radius = haloRadiusPx,
                                 center = Offset(ax, ay),
                             )
                         }
@@ -3644,42 +4115,55 @@ internal fun AudiophileFrGraph(
                                 strokeWidth = 1.0f,
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)),
                             )
+                            val reticleHalf = activeMonolithReticleHalf.toPx()
                             drawRect(
-                                color = tokens.accent.copy(alpha = 0.85f),
-                                topLeft = Offset(ax - 11f, ay - 11f),
-                                size = Size(22f, 22f),
-                                style = Stroke(width = 1.5f),
+                                color = tokens.accent.copy(alpha = if (isDraggingActive) 0.95f else 0.80f),
+                                topLeft = Offset(ax - reticleHalf, ay - reticleHalf),
+                                size = Size(reticleHalf * 2f, reticleHalf * 2f),
+                                style = Stroke(width = 1.4.dp.toPx()),
                             )
                         }
                     }
                 }
 
                 // Anchor nodes
+                val inactiveRadiusPx = 4.5.dp.toPx()
+                val activeBaseRadiusPx = 7.dp.toPx()
+                val activeDragRadiusPx = 7.8.dp.toPx()
                 profile.bands.forEachIndexed { idx, band ->
                     val hz = band.freq.toDouble()
                     val x = hzToX(hz)
-                    val y = dbToY((originalCurve?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(profile, hz))
+                    val y = dbToY((originalCurve?.splAt(hz) ?: 0.0) + PeEqCodec.magnitudeDb(profile, hz, sampleRateHz))
                     val isActive = idx == selectedBand
+                    val isDraggingNode = isActive && idx == draggingBandIdx
+                    val activeRadiusPx = if (isDraggingNode) activeDragRadiusPx else activeBaseRadiusPx
 
                     when (style) {
                         AppThemeStyle.EXPRESSIVE -> {
                             drawCircle(
                                 color = if (isActive) activeNodeColor else customColor,
-                                radius = if (isActive) 8.5f else 4.8f,
+                                radius = if (isActive) activeRadiusPx else inactiveRadiusPx,
                                 center = Offset(x, y),
                             )
+                            if (isActive) {
+                                drawCircle(
+                                    color = plotSurfaceColor,
+                                    radius = 2.6.dp.toPx(),
+                                    center = Offset(x, y),
+                                )
+                            }
                         }
 
                         AppThemeStyle.HYPEROS -> {
                             drawCircle(
                                 color = if (isActive) tokens.accent else tokens.accentBright,
-                                radius = if (isActive) 9f else 5.2f,
+                                radius = if (isActive) activeRadiusPx else inactiveRadiusPx,
                                 center = Offset(x, y),
                             )
                             if (isActive) {
                                 drawCircle(
                                     color = Color.White,
-                                    radius = 4.2f,
+                                    radius = 3.dp.toPx(),
                                     center = Offset(x, y),
                                 )
                             }
@@ -3690,18 +4174,22 @@ internal fun AudiophileFrGraph(
                             val ringColor = lerp(tokens.eqCurveStart, tokens.eqCurveEnd, t)
                             drawCircle(
                                 color = ringColor,
-                                radius = if (isActive) 9.5f else 5.8f,
+                                radius = if (isActive) activeRadiusPx else inactiveRadiusPx,
                                 center = Offset(x, y),
                             )
                             drawCircle(
                                 color = Color.White,
-                                radius = if (isActive) 4.6f else 2.8f,
+                                radius = (if (isActive) 3.dp else 1.8.dp).toPx(),
                                 center = Offset(x, y),
                             )
                         }
 
                         AppThemeStyle.MONOLITH -> {
-                            val half = if (isActive) 6.5f else 4.2f
+                            val half = (if (isActive) {
+                                if (isDraggingNode) 6.4.dp else 5.8.dp
+                            } else {
+                                3.8.dp
+                            }).toPx()
                             drawRect(
                                 color = if (isActive) tokens.accent else tokens.fgPrimary,
                                 topLeft = Offset(x - half, y - half),
@@ -3864,13 +4352,13 @@ private fun ExpressiveConfirmApplyDialog(
                 ThemedSecondaryButton(
                     text = stringResource(R.string.action_cancel),
                     onClick = onDismiss,
-                    height = 42.dp,
+                    height = 48.dp,
                     modifier = Modifier.weight(1f),
                 )
                 ThemedPrimaryButton(
                     text = stringResource(R.string.action_apply),
                     onClick = onConfirm,
-                    height = 42.dp,
+                    height = 48.dp,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -4232,7 +4720,7 @@ private fun StudioHelpDialog(
             ThemedPrimaryButton(
                 text = stringResource(R.string.action_got_it),
                 onClick = onDismiss,
-                height = 42.dp,
+                height = 48.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -4600,8 +5088,12 @@ private fun SquiglinkImportExportSheet(
                 shape = MaterialTheme.shapes.extraLarge,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentWindowInsets = { adaptiveSheetWindowInsets(620) },
+                dragHandle = null,
             ) {
-                sheetBody()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+                    sheetBody()
+                }
             }
         } else {
             ModalBottomSheet(
@@ -4612,17 +5104,12 @@ private fun SquiglinkImportExportSheet(
                 shape = RoundedCornerShape(topStart = tokens.cardRadius, topEnd = tokens.cardRadius),
                 containerColor = tokens.cardElevated,
                 contentWindowInsets = { adaptiveSheetWindowInsets(620) },
-                dragHandle = {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 10.dp, bottom = 6.dp)
-                            .width(34.dp)
-                            .height(2.dp)
-                            .background(tokens.border, RoundedCornerShape(1.dp)),
-                    )
-                },
+                dragHandle = null,
             ) {
-                sheetBody()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+                    sheetBody()
+                }
             }
         }
     }
@@ -4635,6 +5122,10 @@ private fun SingleFieldBandEditorDialog(
     bandNumber: Int,
     band: PeEqCodec.Band,
     field: BandEditField,
+    isLocked: Boolean = false,
+    isMuted: Boolean = false,
+    onToggleLock: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onCommit: (PeEqCodec.Band) -> Unit,
 ) {
@@ -4712,6 +5203,28 @@ private fun SingleFieldBandEditorDialog(
         onCommit(nextBand)
     }
 
+    val bandStateRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            com.reiux.moonpair.ui.components.ThemedSelectableChip(
+                label = stringResource(R.string.studio_band_lock),
+                selected = isLocked,
+                leadingIcon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                onClick = onToggleLock,
+                modifier = Modifier.weight(1f),
+            )
+            com.reiux.moonpair.ui.components.ThemedSelectableChip(
+                label = stringResource(R.string.studio_band_mute),
+                selected = isMuted,
+                leadingIcon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                onClick = onToggleMute,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
     if (style == AppThemeStyle.HYPEROS) {
         DeskAwareWindowDialog(
             show = show,
@@ -4723,7 +5236,7 @@ private fun SingleFieldBandEditorDialog(
                 modifier = Modifier
                     .heightIn(max = posture.adaptiveDialogMaxHeight())
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 MiuixTextField(
                     value = valueText,
@@ -4736,6 +5249,7 @@ private fun SingleFieldBandEditorDialog(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                bandStateRow()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -4812,6 +5326,8 @@ private fun SingleFieldBandEditorDialog(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(10.dp))
+                    bandStateRow()
                 }
             },
             dismissButton = {
@@ -4850,6 +5366,7 @@ private fun SingleFieldBandEditorDialog(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            bandStateRow()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -4857,13 +5374,13 @@ private fun SingleFieldBandEditorDialog(
                 ThemedSecondaryButton(
                     text = stringResource(R.string.action_cancel),
                     onClick = onDismiss,
-                    height = 42.dp,
+                    height = 48.dp,
                     modifier = Modifier.weight(1f),
                 )
                 ThemedPrimaryButton(
                     text = stringResource(R.string.action_apply),
                     onClick = commitAction,
-                    height = 42.dp,
+                    height = 48.dp,
                     modifier = Modifier.weight(1f),
                 )
             }

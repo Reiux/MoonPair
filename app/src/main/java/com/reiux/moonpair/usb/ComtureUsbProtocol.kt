@@ -40,9 +40,9 @@ object ComtureUsbProtocol {
     private const val CMD_GET_STATUS: Byte = 0xA3.toByte()
 
     data class Status(
-        val filterWire1To5: Int,
-        val gainLow0High1: Int,
-        val ledMode0To2: Int,
+        val filterWire1To5: Int?,
+        val gainLow0High1: Int?,
+        val ledMode0To2: Int?,
     )
 
     private fun buildFrame(cmd: Byte, arg: Byte = 0): ByteArray = byteArrayOf(
@@ -78,9 +78,24 @@ object ComtureUsbProtocol {
         val rx = ByteArray(FRAME_LEN)
         val received = conn.controlTransfer(REQ_TYPE_IN, REQ_IN, VALUE, INDEX, rx, FRAME_LEN, TIMEOUT_MS)
         if (received != FRAME_LEN) return null
-        // Hardware does not enforce rx[0..2] echo bytes; reject only completely zeroed frames.
-        if (rx.all { it == 0.toByte() }) return null
         return rx
+    }
+
+    internal fun parseStatusFrame(rx: ByteArray): Status? {
+        if (rx.size < 6) return null
+        val filter0To4 = rx[3].toInt() and 0xFF
+        val gain = rx[4].toInt() and 0xFF
+        val led = rx[5].toInt() and 0xFF
+        val status = Status(
+            filterWire1To5 = if (filter0To4 in 0..4) filter0To4 + 1 else null,
+            gainLow0High1 = if (gain in 0..1) gain else null,
+            ledMode0To2 = if (led in 0..2) led else null,
+        )
+        return if (status.filterWire1To5 != null || status.gainLow0High1 != null || status.ledMode0To2 != null) {
+            status
+        } else {
+            null
+        }
     }
 
     fun readStatus(
@@ -88,15 +103,7 @@ object ComtureUsbProtocol {
         isStillConnected: () -> Boolean = { true },
     ): Status? {
         val rx = query(conn, CMD_GET_STATUS, isStillConnected) ?: return null
-        val filter0To4 = rx[3].toInt() and 0xFF
-        val gain = rx[4].toInt() and 0xFF
-        val led = rx[5].toInt() and 0xFF
-        if (filter0To4 !in 0..4 || gain !in 0..1 || led !in 0..2) return null
-        return Status(
-            filterWire1To5 = filter0To4 + 1,
-            gainLow0High1 = gain,
-            ledMode0To2 = led,
-        )
+        return parseStatusFrame(rx)
     }
 
     fun readVolume(

@@ -114,11 +114,12 @@ class UsbProtocolTest {
         assertEquals((-3.5 * 256.0).toLong(), paramWords[5])
 
         val coeff = PeEqCodec.encodeFreeman3Biquad(band, 48000.0)
-        val coeffWords = SynopsysUsbProtocol.buildSaveCoeffWords(6, 1, coeff)
-        assertEquals(6L, coeffWords[0]) // sample rate index 6 = 48000 Hz
+        val coeffWords = SynopsysUsbProtocol.buildSaveCoeffWords(5, 1, coeff)
+        assertEquals(5L, coeffWords[0]) // sample rate index 5 = 48000 Hz
         assertEquals(1L, coeffWords[1])
         assertEquals(coeff.gainShift.toLong(), coeffWords[2])
 
+        assertEquals(0L, SynopsysUsbProtocol.buildUnbypassEqWords()[0])
         assertEquals(0xFFL, SynopsysUsbProtocol.buildSaveCommitWords()[0])
     }
 
@@ -210,5 +211,23 @@ class UsbProtocolTest {
         assertFalse(DeviceProfiles.USB_PRODUCTS.any { it.displayModel.contains("Deco", ignoreCase = true) })
         // DISCDREAM on Savitech VID without Moondrop manufacturer should not match
         assertNull(DeviceProfiles.resolveUsbProduct(0x2FC6, 0x9999, "DISCDREAM", "Other"))
+    }
+
+    @Test
+    fun dawnPro2Capabilities_disableUnsupportedFw15ControlsAndKeepVerifiedFeatures() {
+        val dawnPro2 = DeviceProfiles.resolveUsbProduct(0x35D8, 0x011D, "MOONDROP DAWN PRO 2")
+        assertNotNull(dawnPro2)
+        val caps = dawnPro2!!.capabilities
+        assertEquals(UsbProtocolFamily.SPV, caps.protocolFamily)
+        assertEquals(8, caps.bandCount)
+        assertTrue(caps.supportsAmpMode)
+        assertTrue(caps.supportsDacFilter)
+        assertTrue(caps.supportsHardwareEq)
+        assertTrue(caps.supportsPreGain)
+        assertEquals(com.reiux.moonpair.bluetooth.UsbLedStyle.BINARY_SWITCH, caps.ledStyle)
+        // Disabled per verified FW 1.5 test report (Issue #3)
+        assertEquals(com.reiux.moonpair.bluetooth.UsbGainStyle.NONE, caps.gainStyle)
+        assertFalse(caps.supportsEqPostGain)
+        assertFalse(caps.supportsHardwareEqPresets)
     }
 }

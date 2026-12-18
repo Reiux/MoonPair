@@ -36,9 +36,24 @@ object AppUpdateChecker {
     const val RELEASES_FALLBACK_URL = "https://github.com/Reiux/MoonPair/releases/latest"
     private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/Reiux/MoonPair/"
     private const val ALLOWED_RELEASE_URL_ROOT = "https://github.com/Reiux/MoonPair"
+    private const val RELEASE_TAG_PATH_PREFIX = "/Reiux/MoonPair/releases/tag/"
+    private const val RAW_RELEASE_NOTES_BASE = "https://raw.githubusercontent.com/Reiux/MoonPair/main/.github/release-notes/"
     private const val MAX_RESPONSE_BYTES = 512 * 1024
+    private const val MAX_NOTES_BYTES = 64 * 1024
     private const val MAX_REDIRECT_HOPS = 3
     private val ALLOWED_HOSTS = setOf("api.github.com", "github.com")
+    private val SAFE_TAG_REGEX = Regex("^[A-Za-z0-9._+-]{1,64}$")
+
+    private val cacheLock = Any()
+    private var cachedEtag: String? = null
+    private var cachedApiJson: String? = null
+
+    internal fun clearCacheForTesting() {
+        synchronized(cacheLock) {
+            cachedEtag = null
+            cachedApiJson = null
+        }
+    }
 
     internal fun isReleaseNewer(latestTag: String, currentVersion: String): Boolean {
         val cleanLatest = latestTag.trim().removePrefix("v").removePrefix("V")
@@ -73,6 +88,44 @@ object AppUpdateChecker {
         }
     }
 
+    internal fun extractTagFromReleaseRedirectUrl(rawUrl: String): Pair<String, String>? {
+        if (!isAllowedReleaseHtmlUrl(rawUrl)) return null
+        return try {
+            val uri = URI(rawUrl).normalize()
+            val path = uri.path ?: return null
+            if (!path.startsWith(RELEASE_TAG_PATH_PREFIX)) return null
+            val rawTag = path.removePrefix(RELEASE_TAG_PATH_PREFIX).trim('/')
+            if (rawTag.isEmpty() || rawTag.contains('/') || !SAFE_TAG_REGEX.matches(rawTag)) return null
+            val canonicalUrl = "https://github.com$RELEASE_TAG_PATH_PREFIX$rawTag"
+            rawTag to canonicalUrl
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    internal fun evaluateTagOnlyRelease(
+        tag: String,
+        releaseUrl: String,
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        releaseNotes: String = "",
+    ): AppUpdateCheckResult {
+        val trimmedTag = tag.trim()
+        if (trimmedTag.isEmpty()) return AppUpdateCheckResult.NoReleasePublished
+        val latestClean = trimmedTag.removePrefix("v").removePrefix("V")
+        val currentClean = currentVersion.trim().removePrefix("v").removePrefix("V")
+        val safeUrl = if (isAllowedReleaseHtmlUrl(releaseUrl)) releaseUrl else RELEASES_FALLBACK_URL
+        return if (isReleaseNewer(latestClean, currentClean)) {
+            AppUpdateCheckResult.UpdateAvailable(
+                currentVersion = currentClean,
+                latestVersion = latestClean,
+                releaseUrl = safeUrl,
+                releaseNotes = releaseNotes.trim(),
+            )
+        } else {
+            AppUpdateCheckResult.UpToDate(currentVersion = currentClean)
+        }
+    }
+
     internal fun parseLatestReleaseJson(
         rawJson: String,
         currentVersion: String = BuildConfig.VERSION_NAME,
@@ -80,24 +133,109 @@ object AppUpdateChecker {
         val obj = JSONObject(rawJson)
         val tag = obj.optString("tag_name").trim()
         if (tag.isEmpty()) return AppUpdateCheckResult.NoReleasePublished
-        val latestClean = tag.removePrefix("v").removePrefix("V")
         val rawHtmlUrl = obj.optString("html_url").trim()
-        val htmlUrl = if (isAllowedReleaseHtmlUrl(rawHtmlUrl)) {
-            rawHtmlUrl
-        } else {
-            RELEASES_FALLBACK_URL
-        }
         val body = obj.optString("body").trim()
-        val currentClean = currentVersion.trim().removePrefix("v").removePrefix("V")
-        return if (isReleaseNewer(latestClean, currentClean)) {
-            AppUpdateCheckResult.UpdateAvailable(
-                currentVersion = currentClean,
-                latestVersion = latestClean,
-                releaseUrl = htmlUrl,
-                releaseNotes = body,
-            )
-        } else {
-            AppUpdateCheckResult.UpToDate(currentVersion = currentClean)
+        return evaluateTagOnlyRelease(
+            tag = tag,
+            releaseUrl = rawHtmlUrl,
+            currentVersion = currentVersion,
+            releaseNotes = body,
+        )
+    }
+
+    private fun fetchOptionalReleaseNotes(tag: String, currentVersion: String): String {
+        if (!SAFE_TAG_REGEX.matches(tag)) return ""
+        val notesUrl = URL("$RAW_RELEASE_NOTES_BASE$tag.md")
+        if (!notesUrl.protocol.equals("https", ignoreCase = true) ||
+            !notesUrl.host.equals("raw.githubusercontent.com", ignoreCase = true)
+        ) {
+            return ""
+        }
+        val conn = (notesUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = 4000
+            readTimeout = 4000
+            setRequestProperty("User-Agent", "MoonPair/$currentVersion")
+        }
+        return try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { readStreamBounded(it, MAX_NOTES_BYTES) }.trim()
+            } else {
+                ""
+            }
+        } catch (_: Throwable) {
+            ""
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Rate-limit fallback when `api.github.com` returns HTTP 403/429 (e.g. shared Wi-Fi or CGNAT).
+     * `HEAD https://github.com/Reiux/MoonPair/releases/latest` returns a 302 redirect whose
+     * `Location` header carries `/releases/tag/<tag>` without consuming REST API quota.
+     */
+    private fun checkViaWebRedirectFallback(currentVersion: String): AppUpdateCheckResult? {
+        return try {
+            var currentUrl = URL(RELEASES_FALLBACK_URL)
+            var hops = 0
+            while (hops <= MAX_REDIRECT_HOPS) {
+                if (!currentUrl.protocol.equals("https", ignoreCase = true) ||
+                    !currentUrl.host.equals("github.com", ignoreCase = true)
+                ) {
+                    return null
+                }
+                val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    instanceFollowRedirects = false
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("User-Agent", "MoonPair/$currentVersion")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val location = conn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: return null
+                        val resolved = URL(currentUrl, location).toString()
+                        val tagPair = extractTagFromReleaseRedirectUrl(resolved)
+                        if (tagPair != null) {
+                            val (tag, canonicalUrl) = tagPair
+                            val currentClean = currentVersion.trim().removePrefix("v").removePrefix("V")
+                            val latestClean = tag.removePrefix("v").removePrefix("V")
+                            val notes = if (isReleaseNewer(latestClean, currentClean)) {
+                                fetchOptionalReleaseNotes(tag, currentVersion)
+                            } else {
+                                ""
+                            }
+                            return evaluateTagOnlyRelease(
+                                tag = tag,
+                                releaseUrl = canonicalUrl,
+                                currentVersion = currentVersion,
+                                releaseNotes = notes,
+                            )
+                        }
+                        if (resolved.removeSuffix("/") == "https://github.com/Reiux/MoonPair/releases") {
+                            return AppUpdateCheckResult.NoReleasePublished
+                        }
+                        if (hops >= MAX_REDIRECT_HOPS) return null
+                        currentUrl = URL(resolved)
+                        hops++
+                        continue
+                    }
+                    return when (code) {
+                        404 -> AppUpdateCheckResult.NoReleasePublished
+                        else -> null
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            null
+        } catch (t: Throwable) {
+            Log.w(TAG, "GitHub web redirect fallback failed: ${t.message}")
+            null
         }
     }
 
@@ -105,6 +243,7 @@ object AppUpdateChecker {
         currentVersion: String = BuildConfig.VERSION_NAME,
     ): AppUpdateCheckResult = withContext(Dispatchers.IO) {
         try {
+            val existingEtag = synchronized(cacheLock) { cachedEtag }
             var currentUrl = URL(LATEST_RELEASE_API)
             var hops = 0
             while (hops <= MAX_REDIRECT_HOPS) {
@@ -120,9 +259,24 @@ object AppUpdateChecker {
                     readTimeout = 8000
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "MoonPair/$currentVersion")
+                    if (!existingEtag.isNullOrBlank()) {
+                        setRequestProperty("If-None-Match", existingEtag)
+                    }
                 }
                 try {
                     val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                        val cachedBody = synchronized(cacheLock) { cachedApiJson }
+                        if (!cachedBody.isNullOrBlank()) {
+                            return@withContext parseLatestReleaseJson(cachedBody, currentVersion)
+                        }
+                        synchronized(cacheLock) {
+                            cachedEtag = null
+                            cachedApiJson = null
+                        }
+                        return@withContext checkViaWebRedirectFallback(currentVersion)
+                            ?: AppUpdateCheckResult.Error("HTTP 304")
+                    }
                     if (code in 300..399) {
                         if (hops >= MAX_REDIRECT_HOPS) {
                             return@withContext AppUpdateCheckResult.Error("Too many redirects")
@@ -142,7 +296,17 @@ object AppUpdateChecker {
                     return@withContext when (code) {
                         in 200..299 -> {
                             val body = conn.inputStream.use { readStreamBounded(it, MAX_RESPONSE_BYTES) }
+                            val etag = conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 }
+                            synchronized(cacheLock) {
+                                cachedEtag = etag
+                                cachedApiJson = body
+                            }
                             parseLatestReleaseJson(body, currentVersion)
+                        }
+                        403, 429 -> {
+                            Log.i(TAG, "GitHub API returned HTTP $code; falling back to web releases/latest redirect")
+                            checkViaWebRedirectFallback(currentVersion)
+                                ?: AppUpdateCheckResult.Error("HTTP $code")
                         }
                         404 -> AppUpdateCheckResult.NoReleasePublished
                         else -> AppUpdateCheckResult.Error("HTTP $code")

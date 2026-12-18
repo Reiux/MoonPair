@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -158,7 +161,6 @@ fun AdvancedSettingsScreen(
     onUpdateGainMap: (List<Int>) -> Unit,
     onUpdateSpatialLabel: (Int, String) -> Unit,
     onToggleSimulateOtherEarbuds: (Boolean) -> Unit,
-    onToggleSimulateEchoA: (Boolean) -> Unit,
     onToggleSimulateOfficialUsbDacs: (Boolean) -> Unit,
     onToggleSimulateNoDevices: (Boolean) -> Unit,
     onResetAllMappings: () -> Unit,
@@ -204,6 +206,8 @@ fun AdvancedSettingsScreen(
     var expandGainOverrides by rememberSaveable { mutableStateOf(false) }
     var expandSpatialOverrides by rememberSaveable { mutableStateOf(false) }
     var showLogs by rememberSaveable { mutableStateOf(false) }
+    var simulatorExpanded by rememberSaveable { mutableStateOf(false) }
+    var quickSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     val hasCustomOverrides = settings.customAncMapEnabled ||
         settings.customGainMap != null ||
         settings.forceShowWindToggle
@@ -282,8 +286,7 @@ fun AdvancedSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = adaptiveAlertDialogBodyMaxHeight(hasIcon = false))
-                        .verticalScroll(rememberScrollState())
-                        .imePadding(),
+                        .verticalScroll(rememberScrollState()),
                 ) {
                     Text(
                         text = stringResource(R.string.adv_reset_dialog_body),
@@ -384,7 +387,7 @@ fun AdvancedSettingsScreen(
                         ThemedSecondaryButton(
                             text = stringResource(R.string.action_cancel),
                             onClick = { showResetConfirm = false },
-                            height = 40.dp,
+                            height = 48.dp,
                             modifier = Modifier.weight(1f),
                         )
                         ThemedPrimaryButton(
@@ -393,7 +396,7 @@ fun AdvancedSettingsScreen(
                                 onResetAllMappings()
                                 showResetConfirm = false
                             },
-                            height = 40.dp,
+                            height = 48.dp,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -487,8 +490,7 @@ fun AdvancedSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = adaptiveAlertDialogBodyMaxHeight(hasIcon = false))
-                        .verticalScroll(rememberScrollState())
-                        .imePadding(),
+                        .verticalScroll(rememberScrollState()),
                 ) {
                     OutlinedTextField(
                         value = editingTrackText,
@@ -619,7 +621,7 @@ fun AdvancedSettingsScreen(
                         ThemedSecondaryButton(
                             text = stringResource(R.string.action_cancel),
                             onClick = { editingTrackIdx = -1 },
-                            height = 40.dp,
+                            height = 48.dp,
                             modifier = Modifier.weight(1f),
                         )
                         ThemedPrimaryButton(
@@ -628,7 +630,7 @@ fun AdvancedSettingsScreen(
                                 onUpdateSpatialLabel(editingTrackIdx, editingTrackText)
                                 editingTrackIdx = -1
                             },
-                            height = 40.dp,
+                            height = 48.dp,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -960,7 +962,9 @@ fun AdvancedSettingsScreen(
                                     isMonolith -> BorderStroke(1.dp, tokens.border)
                                     else -> BorderStroke(0.5.dp, tokens.border)
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(innerItemShape),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1049,29 +1053,32 @@ fun AdvancedSettingsScreen(
                         } else if (isHyperOs) {
                             MiuixIconButton(
                                 onClick = copyAction,
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = stringResource(R.string.cd_copy_log),
                                     tint = tokens.fgSecondary,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         } else {
+                            val copyShape = RoundedCornerShape(8.dp)
                             Surface(
                                 onClick = copyAction,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = copyShape,
                                 color = tokens.track,
                                 border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(copyShape),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
                                         contentDescription = stringResource(R.string.cd_copy_log),
                                         tint = tokens.fgSecondary,
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                 }
                             }
@@ -1148,6 +1155,7 @@ fun AdvancedSettingsScreen(
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontalPad = if (isHyperOs) 12.dp else 16.dp
     val isWideSplit = posture.isTwoPaneContent
+    val showGaiaOverrides = !state.isUsbDevice && (state.macAddress.isNotEmpty() || state.deviceName.isNotBlank())
 
     val protocolOverridesSection: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1189,11 +1197,15 @@ fun AdvancedSettingsScreen(
                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         )
                     } else {
+                        val resetChipShape = RoundedCornerShape(8.dp)
                         Surface(
                             onClick = { showResetConfirm = true },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = resetChipShape,
                             color = tokens.track,
                             border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(resetChipShape),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1263,93 +1275,63 @@ fun AdvancedSettingsScreen(
 
     val deviceSimulatorSection: @Composable () -> Unit = {
         if (BuildConfig.DEBUG) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (isExpressive) {
-                AdvancedSectionHeader(stringResource(R.string.adv_section_simulator))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val simOtherEarbuds = settings.simulateOtherEarbuds || settings.simulateSecondEarbud
-                    Surface(
-                        onClick = { onToggleSimulateOtherEarbuds(!simOtherEarbuds) },
-                        shape = topShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
+            val simOtherEarbuds = settings.simulateOtherEarbuds || settings.simulateSecondEarbud
+            val debugPreviewDeskMode by AppPreferences.debugPreviewDeskMode.collectAsState()
+            val debugShowSimulatorPills by AppPreferences.debugShowSimulatorPills.collectAsState()
+            val activeSimCount = listOf(
+                simOtherEarbuds,
+                settings.simulateOfficialUsbDacs,
+                settings.simulateNoDevices,
+                debugPreviewDeskMode,
+            ).count { it }
+            val simSummary = if (activeSimCount == 0) "Off" else "$activeSimCount active"
+
+            val simulatorBody: @Composable () -> Unit = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SimulatorSwitchRow(
+                        title = stringResource(R.string.adv_sim_bt_title),
+                        subtitle = "Pudding, Space Travel 2 Ultra, Golden Ages 2, Sparxie, Mirage, Moca, Robin, Edge 2, Singer, Pill, MM3A & collabs",
+                        checked = simOtherEarbuds,
+                        onCheckedChange = onToggleSimulateOtherEarbuds,
+                    )
+                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SimulatorSwitchRow(
+                        title = stringResource(R.string.adv_sim_usb_title),
+                        subtitle = stringResource(R.string.adv_sim_usb_sub),
+                        checked = settings.simulateOfficialUsbDacs,
+                        onCheckedChange = onToggleSimulateOfficialUsbDacs,
+                    )
+                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SimulatorSwitchRow(
+                        title = stringResource(R.string.adv_sim_empty_title),
+                        subtitle = stringResource(R.string.adv_sim_empty_sub),
+                        checked = settings.simulateNoDevices,
+                        onCheckedChange = onToggleSimulateNoDevices,
+                    )
+                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SimulatorSwitchRow(
+                        title = "Preview Desk Mode (Tabletop)",
+                        subtitle = "Simulate a half-opened foldable hinge on every screen",
+                        checked = debugPreviewDeskMode,
+                        onCheckedChange = { AppPreferences.setDebugPreviewDeskMode(it) },
+                    )
+                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SimulatorSwitchRow(
+                        title = "Show Simulator Quick Pills",
+                        subtitle = "Show Buds, Touch, Firmware & Notification pills on simulated devices",
+                        checked = debugShowSimulatorPills,
+                        onCheckedChange = { AppPreferences.setDebugShowSimulatorPills(it) },
+                    )
+                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SimulatorSwitchRow(
-                            title = stringResource(R.string.adv_sim_bt_title),
-                            subtitle = "Pudding, Space Travel 2 Ultra, Golden Ages 2, Sparxie, Mirage, Moca, Robin, Edge 2, Singer, Pill, MM3A & collab editions",
-                            checked = simOtherEarbuds,
-                            onCheckedChange = onToggleSimulateOtherEarbuds,
-                        )
-                    }
-                    Surface(
-                        onClick = { onToggleSimulateEchoA(!settings.simulateEchoA) },
-                        shape = midShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SimulatorSwitchRow(
-                            title = stringResource(R.string.adv_sim_echoa_title),
-                            subtitle = stringResource(R.string.adv_sim_echoa_sub),
-                            checked = settings.simulateEchoA,
-                            onCheckedChange = onToggleSimulateEchoA,
-                        )
-                    }
-                    Surface(
-                        onClick = { onToggleSimulateOfficialUsbDacs(!settings.simulateOfficialUsbDacs) },
-                        shape = midShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SimulatorSwitchRow(
-                            title = stringResource(R.string.adv_sim_usb_title),
-                            subtitle = stringResource(R.string.adv_sim_usb_sub),
-                            checked = settings.simulateOfficialUsbDacs,
-                            onCheckedChange = onToggleSimulateOfficialUsbDacs,
-                        )
-                    }
-                    Surface(
-                        onClick = { onToggleSimulateNoDevices(!settings.simulateNoDevices) },
-                        shape = if (BuildConfig.DEBUG) midShape else botShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SimulatorSwitchRow(
-                            title = stringResource(R.string.adv_sim_empty_title),
-                            subtitle = stringResource(R.string.adv_sim_empty_sub),
-                            checked = settings.simulateNoDevices,
-                            onCheckedChange = onToggleSimulateNoDevices,
-                        )
-                    }
-                    if (BuildConfig.DEBUG) {
-                        val debugPreviewDeskMode by AppPreferences.debugPreviewDeskMode.collectAsState()
-                        val debugShowSimulatorPills by AppPreferences.debugShowSimulatorPills.collectAsState()
-                        Surface(
-                            onClick = { AppPreferences.setDebugPreviewDeskMode(!debugPreviewDeskMode) },
-                            shape = midShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            SimulatorSwitchRow(
-                                title = "Preview Desk Mode (Tabletop)",
-                                subtitle = "Simulate a half-opened foldable hinge on every screen",
-                                checked = debugPreviewDeskMode,
-                                onCheckedChange = { AppPreferences.setDebugPreviewDeskMode(it) },
-                            )
-                        }
-                        Surface(
-                            onClick = { AppPreferences.setDebugShowSimulatorPills(!debugShowSimulatorPills) },
-                            shape = midShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            SimulatorSwitchRow(
-                                title = "Show Simulator Quick Pills",
-                                subtitle = "Show Buds, Touch, Firmware & Notification pills on simulated devices",
-                                checked = debugShowSimulatorPills,
-                                onCheckedChange = { AppPreferences.setDebugShowSimulatorPills(it) },
-                            )
-                        }
-                        Surface(
+                        ThemedSecondaryButton(
+                            text = "FW Notification",
+                            icon = Icons.Rounded.NotificationsActive,
                             onClick = {
                                 val cur = com.reiux.moonpair.bluetooth.MoondropStateStore.state.value
                                 com.reiux.moonpair.network.FirmwareUpdateChecker.postDemoNotificationAsync(
@@ -1359,139 +1341,281 @@ fun AdvancedSettingsScreen(
                                     isUsbDevice = cur.isUsbDevice,
                                 )
                             },
-                            shape = botShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                            height = 42.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ThemedSecondaryButton(
+                            text = "Nearby Popup",
+                            icon = Icons.AutoMirrored.Rounded.BluetoothSearching,
+                            onClick = {
+                                com.reiux.moonpair.bluetooth.NearbyPairingManager.triggerDebugPreview(context)
+                            },
+                            height = 42.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isExpressive) {
+                    AdvancedSectionHeader(stringResource(R.string.adv_section_simulator))
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clickable { simulatorExpanded = !simulatorExpanded }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                     Text(
-                                        text = "Preview Firmware Update Notification",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        text = stringResource(R.string.adv_section_simulator),
+                                        style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Post a sample read-only firmware update alert to the notification shade",
+                                        text = simSummary,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (activeSimCount > 0) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    imageVector = if (simulatorExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            AnimatedVisibility(visible = simulatorExpanded) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    simulatorBody()
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                ThemedSectionHeader(stringResource(R.string.adv_section_simulator))
-                ThemedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    SimulatorSwitchRow(
-                        title = stringResource(R.string.adv_sim_bt_title),
-                        subtitle = "Pudding, Space Travel 2 Ultra, Golden Ages 2, Sparxie, Mirage, Moca, Robin, Edge 2, Singer, Pill, MM3A & collab editions",
-                        checked = settings.simulateOtherEarbuds || settings.simulateSecondEarbud,
-                        onCheckedChange = onToggleSimulateOtherEarbuds,
-                    )
-                    if (!isHyperOs) {
-                        ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    SimulatorSwitchRow(
-                        title = stringResource(R.string.adv_sim_echoa_title),
-                        subtitle = stringResource(R.string.adv_sim_echoa_sub),
-                        checked = settings.simulateEchoA,
-                        onCheckedChange = onToggleSimulateEchoA,
-                    )
-                    if (!isHyperOs) {
-                        ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    SimulatorSwitchRow(
-                        title = stringResource(R.string.adv_sim_usb_title),
-                        subtitle = stringResource(R.string.adv_sim_usb_sub),
-                        checked = settings.simulateOfficialUsbDacs,
-                        onCheckedChange = onToggleSimulateOfficialUsbDacs,
-                    )
-                    if (!isHyperOs) {
-                        ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    SimulatorSwitchRow(
-                        title = stringResource(R.string.adv_sim_empty_title),
-                        subtitle = stringResource(R.string.adv_sim_empty_sub),
-                        checked = settings.simulateNoDevices,
-                        onCheckedChange = onToggleSimulateNoDevices,
-                    )
-                    if (BuildConfig.DEBUG) {
-                        val debugPreviewDeskMode by AppPreferences.debugPreviewDeskMode.collectAsState()
-                        val debugShowSimulatorPills by AppPreferences.debugShowSimulatorPills.collectAsState()
-                        if (!isHyperOs) {
-                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        }
-                        SimulatorSwitchRow(
-                            title = "Preview Desk Mode (Tabletop)",
-                            subtitle = "Simulate a half-opened foldable hinge on every screen",
-                            checked = debugPreviewDeskMode,
-                            onCheckedChange = { AppPreferences.setDebugPreviewDeskMode(it) },
-                        )
-                        if (!isHyperOs) {
-                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        }
-                        SimulatorSwitchRow(
-                            title = "Show Simulator Quick Pills",
-                            subtitle = "Show Buds, Touch, Firmware & Notification pills on simulated devices",
-                            checked = debugShowSimulatorPills,
-                            onCheckedChange = { AppPreferences.setDebugShowSimulatorPills(it) },
-                        )
-                        if (!isHyperOs) {
-                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        }
+                } else {
+                    ThemedSectionHeader(stringResource(R.string.adv_section_simulator))
+                    ThemedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    val cur = com.reiux.moonpair.bluetooth.MoondropStateStore.state.value
-                                    com.reiux.moonpair.network.FirmwareUpdateChecker.postDemoNotificationAsync(
-                                        context = context,
-                                        deviceName = cur.deviceName,
-                                        currentVersion = cur.firmwareVersion,
-                                        isUsbDevice = cur.isUsbDevice,
-                                    )
-                                }
+                                .clickable { simulatorExpanded = !simulatorExpanded }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Preview Firmware Update Notification",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = if (isMonolith) {
+                                        stringResource(R.string.adv_section_simulator).uppercase()
+                                    } else {
+                                        stringResource(R.string.adv_section_simulator)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                        fontWeight = if (isMonolith) FontWeight.Bold else FontWeight.SemiBold,
+                                    ),
                                     color = tokens.fgPrimary,
                                 )
                                 Text(
-                                    text = "Post a sample read-only firmware update alert to the notification shade",
+                                    text = simSummary,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.fgSecondary,
+                                    color = if (activeSimCount > 0) tokens.accent else tokens.fgSecondary,
                                 )
                             }
                             Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
+                                imageVector = if (simulatorExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = tokens.accent,
+                                tint = tokens.fgSecondary,
+                            )
+                        }
+                        AnimatedVisibility(visible = simulatorExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                simulatorBody()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val quickSettingsTilesSection: @Composable () -> Unit = {
+        val actions = listOf(
+            com.reiux.moonpair.service.QsUsbTileAction.AUTO to R.string.scene_qs_action_auto,
+            com.reiux.moonpair.service.QsUsbTileAction.TOGGLE_GAIN to R.string.scene_qs_action_gain,
+            com.reiux.moonpair.service.QsUsbTileAction.TOGGLE_AMP_MODE to R.string.scene_qs_action_amp,
+            com.reiux.moonpair.service.QsUsbTileAction.CYCLE_DAC_FILTER to R.string.scene_qs_action_filter,
+            com.reiux.moonpair.service.QsUsbTileAction.TOGGLE_MIC_MONITOR to R.string.scene_qs_action_mic,
+            com.reiux.moonpair.service.QsUsbTileAction.CYCLE_IEM_RIG to R.string.scene_qs_action_rig,
+        )
+        val selectedActionLabel = stringResource(
+            actions.firstOrNull { it.first == settings.qsUsbTileAction }?.second
+                ?: R.string.scene_qs_action_auto,
+        )
+        val favCount = settings.savedEqPresets.count { it.id in settings.qsFavoritePresetIds }
+        val qsSummary = if (favCount > 0) "$selectedActionLabel · $favCount EQ" else selectedActionLabel
+
+        val qsBody: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.scene_qs_usb_action_label),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.fgSecondary,
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    actions.forEach { (act, res) ->
+                        com.reiux.moonpair.ui.components.ThemedSelectableChip(
+                            label = stringResource(res),
+                            selected = settings.qsUsbTileAction == act,
+                            onClick = {
+                                AppPreferences.setQsUsbTileAction(context, act)
+                                com.reiux.moonpair.service.AncTileService.requestRefresh(context)
+                            },
+                        )
+                    }
+                }
+
+                if (settings.savedEqPresets.isNotEmpty()) {
+                    ThemedDivider()
+                    Text(
+                        text = stringResource(R.string.scene_qs_fav_ring_label),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.fgSecondary,
+                    )
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        settings.savedEqPresets.forEach { preset ->
+                            com.reiux.moonpair.ui.components.ThemedSelectableChip(
+                                label = preset.name,
+                                selected = preset.id in settings.qsFavoritePresetIds,
+                                onClick = {
+                                    AppPreferences.toggleQsFavoritePreset(context, preset.id)
+                                    com.reiux.moonpair.service.EqPresetTileService.requestRefresh(context)
+                                },
                             )
                         }
                     }
                 }
             }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isExpressive) {
+                AdvancedSectionHeader(stringResource(R.string.scene_qs_section_title))
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { quickSettingsExpanded = !quickSettingsExpanded }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = stringResource(R.string.scene_qs_section_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = qsSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (quickSettingsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        AnimatedVisibility(visible = quickSettingsExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                qsBody()
+                            }
+                        }
+                    }
+                }
+            } else {
+                ThemedSectionHeader(stringResource(R.string.scene_qs_section_title))
+                ThemedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { quickSettingsExpanded = !quickSettingsExpanded }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = if (isMonolith) {
+                                    stringResource(R.string.scene_qs_section_title).uppercase()
+                                } else {
+                                    stringResource(R.string.scene_qs_section_title)
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                    fontWeight = if (isMonolith) FontWeight.Bold else FontWeight.SemiBold,
+                                ),
+                                color = tokens.fgPrimary,
+                            )
+                            Text(
+                                text = qsSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.accent,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (quickSettingsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = tokens.fgSecondary,
+                        )
+                    }
+                    AnimatedVisibility(visible = quickSettingsExpanded) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            qsBody()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1538,7 +1662,7 @@ fun AdvancedSettingsScreen(
                     R.string.adv_profile_summary,
                     state.activeProfileName,
                     stringResource(
-                        if (settings.customAncMapEnabled || settings.customGainMap != null) {
+                        if (settings.customAncMapEnabled || settings.customGainMap != null || settings.forceShowWindToggle) {
                             R.string.adv_custom_overrides_active
                         } else {
                             R.string.adv_profile_defaults
@@ -1573,7 +1697,11 @@ fun AdvancedSettingsScreen(
                                 contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 12.dp else 16.dp),
                             ) {
-                                item { protocolOverridesSection() }
+                                if (showGaiaOverrides) {
+                                    item { protocolOverridesSection() }
+                                } else {
+                                    item { quickSettingsTilesSection() }
+                                }
                             }
                             Spacer(Modifier.height(posture.tabletopVerticalGap(12.dp)))
                             LazyColumn(
@@ -1589,6 +1717,9 @@ fun AdvancedSettingsScreen(
                             ) {
                                 if (BuildConfig.DEBUG) {
                                     item { deviceSimulatorSection() }
+                                }
+                                if (showGaiaOverrides) {
+                                    item { quickSettingsTilesSection() }
                                 }
                                 item { diagnosticsSection() }
                             }
@@ -1614,7 +1745,11 @@ fun AdvancedSettingsScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 12.dp else 20.dp),
                             ) {
-                                item { protocolOverridesSection() }
+                                if (showGaiaOverrides) {
+                                    item { protocolOverridesSection() }
+                                } else {
+                                    item { quickSettingsTilesSection() }
+                                }
                             }
                             LazyColumn(
                                 modifier = Modifier
@@ -1629,6 +1764,9 @@ fun AdvancedSettingsScreen(
                             ) {
                                 if (com.reiux.moonpair.BuildConfig.DEBUG) {
                                     item { deviceSimulatorSection() }
+                                }
+                                if (showGaiaOverrides) {
+                                    item { quickSettingsTilesSection() }
                                 }
                                 item { diagnosticsSection() }
                             }
@@ -1647,15 +1785,20 @@ fun AdvancedSettingsScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 12.dp else 20.dp),
                         ) {
-                            // Section 1: Collapsible Protocol Overrides
-                            item { protocolOverridesSection() }
+                            // Section 1: Collapsible Protocol Overrides (Bluetooth devices only)
+                            if (showGaiaOverrides) {
+                                item { protocolOverridesSection() }
+                            }
 
-                            // Section 2: Device Simulator (Debug builds only)
+                            // Section 2: Quick Settings Tiles
+                            item { quickSettingsTilesSection() }
+
+                            // Section 3: Device Simulator (Debug builds only)
                             if (com.reiux.moonpair.BuildConfig.DEBUG) {
                                 item { deviceSimulatorSection() }
                             }
 
-                            // Section 3: Protocol Diagnostics
+                            // Section 4: Protocol Diagnostics
                             item { diagnosticsSection() }
                         }
                     }
@@ -1767,7 +1910,9 @@ private fun DropdownMappingRow(
             isMonolith -> BorderStroke(1.dp, tokens.border)
             else -> BorderStroke(0.5.dp, tokens.border)
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

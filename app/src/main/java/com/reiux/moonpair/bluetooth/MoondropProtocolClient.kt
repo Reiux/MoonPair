@@ -60,6 +60,58 @@ internal object GaiaBleFraming {
     }
 }
 
+internal class EqPreviewSequencer {
+    private val seq = AtomicInteger(0)
+
+    fun next(): Int = seq.incrementAndGet()
+
+    fun isCurrent(expectedSeq: Int): Boolean = seq.get() == expectedSeq
+}
+
+internal object CustomAncOverrideMapper {
+    fun txCode(mode: AncMode, customMap: List<Int>): Int? {
+        if (customMap.size < 4) return null
+        return when (mode) {
+            AncMode.NORMAL -> customMap[0]
+            AncMode.ANC -> customMap[1]
+            AncMode.TRANSPARENCY -> customMap[2]
+            AncMode.WIND -> customMap[3]
+            AncMode.ADAPTIVE -> customMap.getOrNull(4)
+        }
+    }
+
+    fun rxMode(dev: Int, customMap: List<Int>): AncMode? {
+        if (customMap.size < 4) return null
+        return when {
+            dev == customMap[0] -> AncMode.NORMAL
+            dev == customMap[1] -> AncMode.ANC
+            dev == customMap[2] -> AncMode.TRANSPARENCY
+            dev == customMap[3] -> AncMode.WIND
+            customMap.size >= 5 && dev == customMap[4] -> AncMode.ADAPTIVE
+            else -> null
+        }
+    }
+}
+
+internal data class BatteryReading(
+    val percent: Int,
+    val isCharging: Boolean?,
+)
+
+internal object GaiaBatteryDecoder {
+    /**
+     * Decodes a GAIA battery byte:
+     * - `1..100`: online percentage, charging state unknown (`null`, e.g., Bluetrum ST2).
+     * - `129..228` (`0x80 | 1..100`): Jieli / BES charging bit 7 set -> `isCharging = true`.
+     * - `0` or `>= 229` (`0xFF`): offline / in-case (`null`).
+     */
+    fun decode(raw: Int): BatteryReading? = when {
+        raw in 1..100 -> BatteryReading(percent = raw, isCharging = null)
+        raw in 129..228 -> BatteryReading(percent = raw and 0x7F, isCharging = true)
+        else -> null
+    }
+}
+
 object MoondropProtocolClient {
 
     private const val TAG = "MoondropProtocol"
@@ -116,6 +168,9 @@ object MoondropProtocolClient {
     private const val C_BATT_GET_SUPPORTED = 0x00
     private const val C_BATT_GET_BATTERY_LEVELS = 0x01
     private const val STATUS_POLL_INTERVAL_MS = 3000L
+    private const val ROLE_SWITCH_RECONNECT_DELAY_MS = 1600L
+    private const val ROLE_SWITCH_RECONNECT_COOLDOWN_MS = 15_000L
+    private const val SILENT_POLLS_BEFORE_RECOVER = 3
 
     private const val C_AC_GET_CURRENT_MODE = 0x03
     private const val C_AC_SET_MODE = 0x04
@@ -309,7 +364,55 @@ object MoondropProtocolClient {
     private var lastRefreshMs: Long = 0L
 
     @Volatile
+    private var lastGaiaRxMs: Long = 0L
+
+    @Volatile
+    private var consecutiveSilentPolls: Int = 0
+
+    @Volatile
+    private var lastAutoRecoverMs: Long = 0L
+
+    private val roleSwitchRecoverLock = Any()
+
+    @Volatile
     private var pendingConnectRunnable: Runnable? = null
+
+    @Volatile
+    private var pendingRoleSwitchRecoverRunnable: Runnable? = null
+
+    private fun cancelPendingRoleSwitchRecover() {
+        synchronized(roleSwitchRecoverLock) {
+            pendingRoleSwitchRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingRoleSwitchRecoverRunnable = null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scheduleRoleSwitchAutoRecover(context: Context, device: BluetoothDevice, reason: String) {
+        val targetAddr = device.address
+        synchronized(roleSwitchRecoverLock) {
+            if (intentionalClose) return
+            val now = System.currentTimeMillis()
+            if (now - lastAutoRecoverMs < ROLE_SWITCH_RECONNECT_COOLDOWN_MS) {
+                return
+            }
+            lastAutoRecoverMs = now
+            pendingRoleSwitchRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+            val runnable = Runnable {
+                synchronized(roleSwitchRecoverLock) {
+                    pendingRoleSwitchRecoverRunnable = null
+                    if (intentionalClose) return@Runnable
+                }
+                val state = MoondropStateStore.state.value
+                if (state.isUsbDevice || state.isSimulatedDevice || state.macAddress != targetAddr) return@Runnable
+                if (!isDeviceConnectedAtOs(device)) return@Runnable
+                logInfo("Auto-recovering GAIA link ($reason)...")
+                inspectDevice(context, device, forceReconnect = true, delayMs = 0L)
+            }
+            pendingRoleSwitchRecoverRunnable = runnable
+            mainHandler.postDelayed(runnable, ROLE_SWITCH_RECONNECT_DELAY_MS)
+        }
+    }
 
     private val bleReconnectLock = Any()
     private var pendingBleReconnectSuccess: (() -> Unit)? = null
@@ -404,10 +507,13 @@ object MoondropProtocolClient {
     private val supportedFeatures: MutableSet<Int> = ConcurrentHashMap.newKeySet<Int>()
     private val registeredNotifications: MutableSet<Int> = ConcurrentHashMap.newKeySet<Int>()
     private val featurePageCount = AtomicInteger(0)
-    private val airohaPreviewSeq = AtomicInteger(0)
+    private val eqPreviewSequencer = EqPreviewSequencer()
     private val supportedBatteryIds = LinkedHashSet<Int>()
     @Volatile
     private var batterySplitRetried: Boolean = false
+
+    @Volatile
+    private var caseBatteryQueryRejected: Boolean = false
     private val rxBuffer = ArrayList<Byte>(512)
 
     private val probeTimerLock = Any()
@@ -525,6 +631,8 @@ object MoondropProtocolClient {
         val prevState = MoondropStateStore.state.value
         if (prevState.macAddress != device.address) {
             MoondropStateStore.saveSnapshotForActive()
+            lastEqBandCount = 0
+            lastRawEqSize = 0
             if (prevState.isUsbDevice || UsbEchoAClient.isLinkActive()) {
                 UsbEchoAClient.disconnect()
             }
@@ -585,6 +693,7 @@ object MoondropProtocolClient {
 
         // Coalesce multiple connect triggers into a single scheduled attempt
         pendingConnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        cancelPendingRoleSwitchRecover()
         if (delayMs > 0L) {
             MoondropStateStore.updateForDevice(device.address) { it.copy(isConnecting = true) }
         }
@@ -734,8 +843,6 @@ object MoondropProtocolClient {
         val includeSimOtherEarbuds = com.reiux.moonpair.BuildConfig.DEBUG &&
             (AppPreferences.settings.value.simulateOtherEarbuds ||
                 AppPreferences.settings.value.simulateSecondEarbud)
-        val includeSimEchoA = com.reiux.moonpair.BuildConfig.DEBUG &&
-            AppPreferences.settings.value.simulateEchoA
         val includeSimOfficialUsb = com.reiux.moonpair.BuildConfig.DEBUG &&
             AppPreferences.settings.value.simulateOfficialUsbDacs
         val combined = buildList {
@@ -751,17 +858,6 @@ object MoondropProtocolClient {
                         ),
                     )
                 }
-            }
-            if (includeSimEchoA) {
-                add(
-                    KnownMoondropDevice(
-                        name = "MOONDROP Echo-A",
-                        macAddress = MoondropStateStore.SIM_ECHO_A_MAC,
-                        isOsConnected = true,
-                        isSimulated = true,
-                        isUsb = true,
-                    ),
-                )
             }
             if (includeSimOfficialUsb) {
                 MoondropStateStore.OFFICIAL_SIM_USB_SPECS.forEach { (simMac, simName) ->
@@ -822,10 +918,9 @@ object MoondropProtocolClient {
         val turningOffSim = if (com.reiux.moonpair.BuildConfig.DEBUG && cur.isSimulatedDevice) {
             val otherSimMacs = MoondropStateStore.OTHER_SIM_EARBUD_SPECS.map { it.first }.toSet()
             val turningOffSimOtherEarbuds = !includeSimOtherEarbuds && cur.macAddress in otherSimMacs
-            val turningOffSimEchoA = !includeSimEchoA && cur.macAddress == MoondropStateStore.SIM_ECHO_A_MAC
             val officialSimMacs = MoondropStateStore.OFFICIAL_SIM_USB_SPECS.map { it.first }.toSet()
             val turningOffSimOfficialUsb = !includeSimOfficialUsb && cur.macAddress in officialSimMacs
-            turningOffSimOtherEarbuds || turningOffSimEchoA || turningOffSimOfficialUsb
+            turningOffSimOtherEarbuds || turningOffSimOfficialUsb
         } else {
             false
         }
@@ -872,6 +967,20 @@ object MoondropProtocolClient {
                 }
             }
         }
+
+        if (com.reiux.moonpair.BuildConfig.DEBUG && !turningOffSim) {
+            val latest = MoondropStateStore.state.value
+            val simDevices = combined.filter { it.isSimulated }
+            if (simDevices.isNotEmpty() &&
+                !latest.isConnected &&
+                !latest.isSimulatedDevice &&
+                realList.none { it.isOsConnected }
+            ) {
+                val lastSimMac = AppPreferences.getLastSimulatedDeviceMac(context)
+                val targetSim = simDevices.firstOrNull { it.macAddress == lastSimMac } ?: simDevices.first()
+                switchToDevice(context, targetSim.macAddress)
+            }
+        }
         return combined
     }
 
@@ -882,6 +991,10 @@ object MoondropProtocolClient {
         if (cur.macAddress == macAddress) return
 
         MoondropStateStore.saveSnapshotForActive()
+        // Clear previous device's cached wire band count so switching from a 5-band earbud
+        // to an 8/10-band device never truncates the new device's EQ profile down to 5 bands.
+        lastEqBandCount = 0
+        lastRawEqSize = 0
 
         if (com.reiux.moonpair.BuildConfig.DEBUG) {
             if (macAddress == MoondropStateStore.SIM_PUDDING_MAC) {
@@ -894,6 +1007,7 @@ object MoondropProtocolClient {
 
             val otherSim = MoondropStateStore.OTHER_SIM_EARBUD_SPECS.firstOrNull { it.first == macAddress }
             if (otherSim != null) {
+                AppPreferences.setLastSimulatedDeviceMac(context, macAddress)
                 DeviceArtworkCache.prefetchAsync(context, otherSim.second)
                 activeProfile = DeviceProfiles.resolve(otherSim.second)
                 MoondropStateStore.loadSimulatedEarbud(otherSim.first, otherSim.second)
@@ -902,6 +1016,7 @@ object MoondropProtocolClient {
             }
 
             if (macAddress == MoondropStateStore.SIM_ECHO_A_MAC) {
+                AppPreferences.setLastSimulatedDeviceMac(context, macAddress)
                 activeProfile = DeviceProfiles.resolve("MOONDROP Echo-A")
                 val savedEq = AppPreferences.getUsbEqProfile(context, MoondropStateStore.SIM_ECHO_A_MAC)
                 MoondropStateStore.loadSimulatedEchoA(savedEq)
@@ -911,6 +1026,7 @@ object MoondropProtocolClient {
 
             val officialSimUsb = MoondropStateStore.OFFICIAL_SIM_USB_SPECS.firstOrNull { it.first == macAddress }
             if (officialSimUsb != null) {
+                AppPreferences.setLastSimulatedDeviceMac(context, macAddress)
                 DeviceArtworkCache.prefetchAsync(context, officialSimUsb.second)
                 activeProfile = DeviceProfiles.resolve(officialSimUsb.second)
                 val savedEq = AppPreferences.getUsbEqProfile(context, officialSimUsb.first)
@@ -919,6 +1035,8 @@ object MoondropProtocolClient {
                 return
             }
         }
+
+        AppPreferences.setLastSimulatedDeviceMac(context, null)
 
         if (UsbEchoAClient.isUsbAddress(macAddress)) {
             disconnect()
@@ -1039,10 +1157,13 @@ object MoondropProtocolClient {
 
         pendingConnectRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingConnectRunnable = null
+        cancelPendingRoleSwitchRecover()
 
         UsbEchoAClient.disconnect()
         if (MoondropStateStore.state.value.macAddress != target.address) {
             MoondropStateStore.saveSnapshotForActive()
+            lastEqBandCount = 0
+            lastRawEqSize = 0
             MoondropStateStore.restoreOrInitForDevice(
                 name = rawName,
                 macAddress = target.address,
@@ -1231,14 +1352,20 @@ object MoondropProtocolClient {
             rfcommRunning.set(true)
             resetSessionProbeState()
             lastRefreshMs = System.currentTimeMillis()
+            lastGaiaRxMs = lastRefreshMs
+            consecutiveSilentPolls = 0
 
             MoondropStateStore.updateForDevice(device.address) {
                 it.copy(
                     isConnecting = false,
                     isConnected = true,
                     isUsbDevice = false,
+                    gaiaBatteryFallbackAllowed = false,
                     protocolType = ProtocolType.GAIA_RFCOMM,
                 )
+            }
+            appContext?.let { ctx ->
+                NearbyPairingManager.onMoondropDeviceConnected(ctx, device.address, safeDeviceName(device, ctx))
             }
             syncSystemSurfaces()
             logInfo("RFCOMM SPP connected to ${if (BuildConfig.DEBUG) (safeDeviceName(device) ?: device.address) else activeProfile.displayModel}")
@@ -1250,8 +1377,10 @@ object MoondropProtocolClient {
                 Thread.sleep(280L)
             } catch (_: InterruptedException) {
             }
-            startInitialProbes()
-            startStatusPoll()
+            if (rfcommRunning.get() && socket === newSocket) {
+                startInitialProbes()
+                startStatusPoll()
+            }
             return true
         } catch (e: SecurityException) {
             logInfo("Bluetooth permission denied: ${e.message}")
@@ -1376,6 +1505,7 @@ object MoondropProtocolClient {
         featurePageCount.set(0)
         synchronized(supportedBatteryIds) { supportedBatteryIds.clear() }
         batterySplitRetried = false
+        caseBatteryQueryRejected = false
         synchronized(rxBuffer) { rxBuffer.clear() }
     }
 
@@ -1871,8 +2001,12 @@ object MoondropProtocolClient {
                     isConnecting = false,
                     isConnected = true,
                     isUsbDevice = false,
+                    gaiaBatteryFallbackAllowed = false,
                     protocolType = ProtocolType.GAIA_BLE,
                 )
+            }
+            appContext?.let { ctx ->
+                NearbyPairingManager.onMoondropDeviceConnected(ctx, btAddr, connectedDevice?.let { d -> safeDeviceName(d, ctx) })
             }
         }
         syncSystemSurfaces()
@@ -1899,6 +2033,9 @@ object MoondropProtocolClient {
                     logInfo("RFCOMM stream closed: ${e.message}")
                 }
             } finally {
+                val recoverDev = connectedDevice
+                val recoverCtx = appContext
+                val unexpectedDrop = !intentionalClose && socket === btSocket
                 if (socket === btSocket) {
                     rfcommRunning.set(false)
                     socket = null
@@ -1912,6 +2049,11 @@ object MoondropProtocolClient {
                     MoondropStateStore.update { it.copy(isConnecting = false) }
                 } else if (!isLinkActive()) {
                     stopStatusPoll()
+                }
+                if (unexpectedDrop && recoverDev != null && recoverCtx != null &&
+                    !synchronized(linkLock) { bleReady.get() && activeGatt != null }
+                ) {
+                    scheduleRoleSwitchAutoRecover(recoverCtx, recoverDev, "RFCOMM closed while OS connected")
                 }
             }
         }, "Moondrop-RFCOMM-Reader").apply {
@@ -1946,6 +2088,22 @@ object MoondropProtocolClient {
             val needColor = snap.earbudColorCode == null
             val needGain = activeProfile.supportsGain && snap.gainLevel == null
             val needPrompt = activeProfile.supportsPromptSound && !snap.promptSoundSynced
+            val needBatteryFallback = !snap.isSingleBattery &&
+                snap.leftBattery == null &&
+                snap.rightBattery == null &&
+                !snap.gaiaBatteryFallbackAllowed
+            if (needBatteryFallback && probeAddr != null) {
+                // If GAIA still hasn't delivered per-earbud battery 2.2s after initial probes
+                // (e.g., firmware lacks F_BATTERY), allow HFP overallBattery fallback cleanly.
+                MoondropStateStore.updateForDevice(probeAddr) {
+                    if (it.leftBattery == null && it.rightBattery == null) {
+                        it.copy(gaiaBatteryFallbackAllowed = true)
+                    } else {
+                        it
+                    }
+                }
+                syncSystemSurfaces()
+            }
             if (needFw || needColor || needGain || needPrompt) {
                 ioExecutor.execute {
                     if (!isLinkActive() || connectedDevice?.address != probeAddr) return@execute
@@ -2099,6 +2257,8 @@ object MoondropProtocolClient {
                         rightBattery = null,
                         caseBattery = null,
                         overallBattery = null,
+                        gaiaBatteryFallbackAllowed = false,
+                        protocolType = ProtocolType.UNKNOWN,
                     )
                 }
                 disconnect()
@@ -2146,6 +2306,18 @@ object MoondropProtocolClient {
             if (screenOn && isLinkActive() && !state.isUsbDevice && !state.isSimulatedDevice) {
                 ioExecutor.execute {
                     if (!isLinkActive()) return@execute
+                    val now = System.currentTimeMillis()
+                    if (rfcommRunning.get() && receivedAnyGaia && lastGaiaRxMs > 0L && now - lastGaiaRxMs >= STATUS_POLL_INTERVAL_MS * 2) {
+                        consecutiveSilentPolls++
+                        if (consecutiveSilentPolls >= SILENT_POLLS_BEFORE_RECOVER) {
+                            consecutiveSilentPolls = 0
+                            val dev = connectedDevice
+                            if (dev != null && ctx != null && isDeviceConnectedAtOs(dev)) {
+                                scheduleRoleSwitchAutoRecover(ctx, dev, "RFCOMM silent after TWS role switch")
+                            }
+                            return@execute
+                        }
+                    }
                     pollAncAndBatteriesInternal()
                 }
             }
@@ -2203,17 +2375,29 @@ object MoondropProtocolClient {
         val knownIds: LinkedHashSet<Int> = synchronized(supportedBatteryIds) {
             LinkedHashSet(supportedBatteryIds)
         }
-        // Per PuddingPods (PuddingGaia) GAIA battery protocol:
-        // send GET_SUPPORTED_BATTERIES (0x0D cmd 0x00) followed by GET_BATTERY_LEVELS (0x0D cmd 0x01)
-        // with the device's advertised battery IDs (e.g. [0x01, 0x02]). Case-capable Jieli/GAIA
-        // firmwares (Pudding, Sparxie, Mirage, Dots, etc.) automatically append `03 <case>` to the response.
-        if (knownIds.isEmpty() || activeProfile.supportsCaseBattery || MoondropStateStore.state.value.supportsCaseBattery) {
+        // Always refresh GET_SUPPORTED_BATTERIES (0x0D cmd 0x00) on dual-earbud TWS models
+        // so single-earbud insertion/removal and case lid transitions are never missed.
+        if (knownIds.isEmpty() || !activeProfile.isSingleBattery || activeProfile.supportsCaseBattery || MoondropStateStore.state.value.supportsCaseBattery) {
             sendCommandPaced(F_BATTERY, C_BATT_GET_SUPPORTED)
         }
         val queryIds = when {
-            knownIds.isNotEmpty() -> ByteArray(knownIds.size) { idx -> knownIds.elementAt(idx).toByte() }
-            activeProfile.isSingleBattery -> byteArrayOf(0x00, 0x01, 0x02)
-            else -> byteArrayOf(0x01, 0x02)
+            activeProfile.isSingleBattery -> {
+                if (knownIds.isNotEmpty()) ByteArray(knownIds.size) { idx -> knownIds.elementAt(idx).toByte() }
+                else byteArrayOf(0x00, 0x01, 0x02)
+            }
+            else -> {
+                // On dual-earbud TWS models, always request both Left (0x01) and Right (0x02)
+                // even if an earlier single-earbud boot only reported one side in supportedBatteryIds.
+                val ids = LinkedHashSet<Int>()
+                ids.add(1)
+                ids.add(2)
+                if (!caseBatteryQueryRejected &&
+                    (3 in knownIds || activeProfile.supportsCaseBattery || MoondropStateStore.state.value.supportsCaseBattery)
+                ) {
+                    ids.add(3)
+                }
+                ByteArray(ids.size) { idx -> ids.elementAt(idx).toByte() }
+            }
         }
         sendCommandPaced(F_BATTERY, C_BATT_GET_BATTERY_LEVELS, queryIds)
     }
@@ -2399,13 +2583,9 @@ object MoondropProtocolClient {
                 F_ANC_V2, F_ANC_V3 -> {
                     val prefs = AppPreferences.settings.value
                     val devValue = if (prefs.customAncMapEnabled && prefs.customAncMap.size >= 4) {
-                        when (mode) {
-                            AncMode.NORMAL -> prefs.customAncMap[0]
-                            AncMode.ANC -> prefs.customAncMap[1]
-                            AncMode.TRANSPARENCY -> prefs.customAncMap[2]
-                            AncMode.WIND -> prefs.customAncMap[3]
-                            else -> activeProfile.ancV2SetMap?.get(mode) ?: mode.gaiaV2Value.toInt()
-                        }
+                        CustomAncOverrideMapper.txCode(mode, prefs.customAncMap)
+                            ?: activeProfile.ancV2SetMap?.get(mode)
+                            ?: mode.gaiaV2Value.toInt()
                     } else {
                         activeProfile.ancV2SetMap?.get(mode) ?: mode.gaiaV2Value.toInt()
                     }.toByte()
@@ -2487,7 +2667,11 @@ object MoondropProtocolClient {
         }
     }
 
-    fun setAncSwitchConf(order: AncSwitchOrder, enabledModes: Set<AncMode>) {
+    fun setAncSwitchConf(
+        order: AncSwitchOrder,
+        enabledModes: Set<AncMode>,
+        masterEnabled: Boolean? = null,
+    ) {
         val path = resolveAncSwitchFeatureId()
         // Hardware ANC switch-cycle wire constraints:
         // - V1 AUDIO_CURATION (0x08 — Space Travel 2, ST2 Ultra, Robin, Moca, GA2, etc.) ONLY
@@ -2505,11 +2689,12 @@ object MoondropProtocolClient {
         } else {
             order
         }
-        val masterByte: Byte = if (path == F_AUDIO_CURATION) {
-            if (MoondropStateStore.state.value.ancSwitchMasterEnabled) 0x01 else 0x00
+        val effectiveMaster = masterEnabled ?: if (path == F_AUDIO_CURATION) {
+            MoondropStateStore.state.value.ancSwitchMasterEnabled
         } else {
-            if (enabledModes.isEmpty()) 0x00 else 0x01
+            enabledModes.isNotEmpty()
         }
+        val masterByte: Byte = if (effectiveMaster) 0x01 else 0x00
         val payload = byteArrayOf(
             masterByte,
             if (AncMode.ANC in enabledModes) 0x01 else 0x00,
@@ -2875,13 +3060,25 @@ object MoondropProtocolClient {
      * Lightweight real-time EQ write for live auditioning while dragging faders/sliders
      * in Sound Studio—skips noisy readbacks so playback stays responsive.
      */
-    fun previewEqProfile(profile: PeEqCodec.Profile) {
+    fun previewEqProfile(profile: PeEqCodec.Profile, persistToCache: Boolean = false) {
         val state = MoondropStateStore.state.value
         if (state.isUsbDevice) {
-            UsbEchoAClient.previewEqProfile(profile)
+            UsbEchoAClient.previewEqProfile(profile, persistToCache = persistToCache)
             return
         }
-        if (state.isSimulatedDevice) return
+        if (state.isSimulatedDevice) {
+            val simTargetBands = state.maxBandCount.coerceAtLeast(profile.bands.size.coerceAtLeast(5))
+            val simFitted = PeEqCodec.fitBandCount(profile, simTargetBands)
+            MoondropStateStore.update {
+                it.copy(
+                    eqProfile = simFitted,
+                    eqHardwareEditable = true,
+                    eqStatusMessage = "Demo · live ${simFitted.bands.size}-band preview (${"%.1f".format(simFitted.preampDb)} dB preamp)",
+                )
+            }
+            MoondropStateStore.saveSnapshotForActive()
+            return
+        }
         val targetBands = when {
             lastEqBandCount > 0 -> lastEqBandCount
             lastRawEqSize > 0 -> PeEqCodec.bandsForSize(lastRawEqSize) ?: profile.bands.size
@@ -2894,11 +3091,10 @@ object MoondropProtocolClient {
         } else {
             MoondropStateStore.update { it.copy(eqProfile = fitted) }
         }
-        val previewSeq = if (activeProfile.usesAirohaPeq) airohaPreviewSeq.incrementAndGet() else 0
+        val previewSeq = eqPreviewSequencer.next()
         ioExecutor.execute {
-            if (!isLinkActive()) return@execute
+            if (!isLinkActive() || !eqPreviewSequencer.isCurrent(previewSeq)) return@execute
             val useAiroha = activeProfile.usesAirohaPeq
-            if (useAiroha && airohaPreviewSeq.get() != previewSeq) return@execute
 
             val curPreset = MoondropStateStore.state.value.currentEqPreset
             if (curPreset != 0x3F) {
@@ -2926,10 +3122,10 @@ object MoondropProtocolClient {
                     return@execute
                 }
                 for (chunk in airohaChunks) {
-                    if (!isLinkActive() || airohaPreviewSeq.get() != previewSeq) return@execute
+                    if (!isLinkActive() || !eqPreviewSequencer.isCurrent(previewSeq)) return@execute
                     sendCommandPaced(F_MUSIC_PROCESSING, C_EQ_SET_USER_CURVE, chunk)
                 }
-                if (isLinkActive() && airohaPreviewSeq.get() == previewSeq) {
+                if (isLinkActive() && eqPreviewSequencer.isCurrent(previewSeq)) {
                     sendCommand(F_MUSIC_PROCESSING, C_EQ_SET_AIROHA_META, meta)
                 }
                 return@execute
@@ -2941,7 +3137,7 @@ object MoondropProtocolClient {
                 return@execute
             }
             for ((idx, chunk) in chunks.withIndex()) {
-                if (!isLinkActive() || airohaPreviewSeq.get() != previewSeq) return@execute
+                if (!isLinkActive() || !eqPreviewSequencer.isCurrent(previewSeq)) return@execute
                 if (idx + 1 < chunks.size) {
                     sendCommandPaced(F_MUSIC_PROCESSING, C_EQ_SET_USER_CURVE, chunk)
                 } else {
@@ -2957,6 +3153,20 @@ object MoondropProtocolClient {
             UsbEchoAClient.applyEqProfile(profile)
             return
         }
+        if (state.isSimulatedDevice) {
+            val simTargetBands = state.maxBandCount.coerceAtLeast(profile.bands.size.coerceAtLeast(5))
+            val simFitted = PeEqCodec.fitBandCount(profile, simTargetBands)
+            MoondropStateStore.update {
+                it.copy(
+                    eqProfile = simFitted,
+                    eqHardwareEditable = true,
+                    eqStatusMessage = "Demo · ${simFitted.bands.size}-band EQ saved",
+                )
+            }
+            MoondropStateStore.saveSnapshotForActive()
+            syncSystemSurfaces()
+            return
+        }
         val targetBands = when {
             lastEqBandCount > 0 -> lastEqBandCount
             lastRawEqSize > 0 -> PeEqCodec.bandsForSize(lastRawEqSize) ?: profile.bands.size
@@ -2969,15 +3179,13 @@ object MoondropProtocolClient {
             }
         }
         MoondropStateStore.update {
-            it.copy(eqProfile = fitted, eqStatusMessage = "Writing PEQ curve to earbuds…")
+            it.copy(eqProfile = fitted, eqStatusMessage = "Saving EQ to device…")
         }
-        // Cancel any in-flight Airoha live preview so the final commit takes priority cleanly
-        if (activeProfile.usesAirohaPeq) {
-            airohaPreviewSeq.incrementAndGet()
-        }
+        // Cancel any in-flight live preview so the final commit takes priority cleanly
+        eqPreviewSequencer.next()
         ioExecutor.execute {
             if (!ensureConnectedOnIo()) {
-                MoondropStateStore.update { it.copy(eqStatusMessage = "Connect earbuds first") }
+                MoondropStateStore.update { it.copy(eqStatusMessage = "Connect device first") }
                 return@execute
             }
 
@@ -3258,6 +3466,9 @@ object MoondropProtocolClient {
         val command = cmdHeader and 0x7F
         val payload = if (pdu.size > 4) pdu.copyOfRange(4, pdu.size) else byteArrayOf()
 
+        lastGaiaRxMs = System.currentTimeMillis()
+        consecutiveSilentPolls = 0
+
         if (!receivedAnyGaia) {
             receivedAnyGaia = true
             ioExecutor.execute {
@@ -3342,13 +3553,35 @@ object MoondropProtocolClient {
                 }
                 F_BATTERY -> {
                     // Some firmwares reject combined [1, 2, 3] if case is asleep/unsupported;
-                    // retry [1, 2] and [3] separately once so L/R and Case never block each other.
-                    if (command == C_BATT_GET_BATTERY_LEVELS && !batterySplitRetried) {
-                        batterySplitRetried = true
-                        ioExecutor.execute {
-                            sendCommandPaced(F_BATTERY, C_BATT_GET_BATTERY_LEVELS, byteArrayOf(0x01, 0x02))
-                            if (activeProfile.supportsCaseBattery || synchronized(supportedBatteryIds) { 3 in supportedBatteryIds }) {
-                                sendCommandPaced(F_BATTERY, C_BATT_GET_BATTERY_LEVELS, byteArrayOf(0x03))
+                    // retry [1, 2] and [3] separately once, and if [3] itself errors mark case
+                    // queries suppressed until GET_SUPPORTED reports ID 3 again.
+                    if (command == C_BATT_GET_BATTERY_LEVELS) {
+                        if (!batterySplitRetried) {
+                            batterySplitRetried = true
+                            ioExecutor.execute {
+                                sendCommandPaced(F_BATTERY, C_BATT_GET_BATTERY_LEVELS, byteArrayOf(0x01, 0x02))
+                                if (!caseBatteryQueryRejected &&
+                                    (activeProfile.supportsCaseBattery || synchronized(supportedBatteryIds) { 3 in supportedBatteryIds })
+                                ) {
+                                    sendCommandPaced(F_BATTERY, C_BATT_GET_BATTERY_LEVELS, byteArrayOf(0x03))
+                                }
+                            }
+                        } else {
+                            caseBatteryQueryRejected = true
+                            updateBtDeviceState(activeBtMac) {
+                                if (it.leftBattery == null && it.rightBattery == null) {
+                                    it.copy(gaiaBatteryFallbackAllowed = true)
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                    } else if (command == C_BATT_GET_SUPPORTED) {
+                        updateBtDeviceState(activeBtMac) {
+                            if (it.leftBattery == null && it.rightBattery == null) {
+                                it.copy(gaiaBatteryFallbackAllowed = true)
+                            } else {
+                                it
                             }
                         }
                     }
@@ -3408,7 +3641,11 @@ object MoondropProtocolClient {
             F_BATTERY -> {
                 when (command) {
                     C_BATT_GET_SUPPORTED -> parseSupportedBatteriesPayload(payload, activeBtMac)
-                    C_BATT_GET_BATTERY_LEVELS -> parseBatteryPayload(payload, activeBtMac)
+                    C_BATT_GET_BATTERY_LEVELS -> parseBatteryPayload(
+                        payload = payload,
+                        activeBtMac = activeBtMac,
+                        isResponse = pduType == PDU_RESPONSE,
+                    )
                 }
             }
 
@@ -3874,6 +4111,7 @@ object MoondropProtocolClient {
             diff
         }
         if (3 in ids) {
+            caseBatteryQueryRejected = false
             updateBtDeviceState(activeBtMac) { it.copy(supportsCaseBattery = true) }
         }
         // Clear offline earbud side immediately if firmware drops ID 1 or 2 from supported batteries (single-earbud mode)
@@ -3894,19 +4132,12 @@ object MoondropProtocolClient {
         }
     }
 
-    private fun decodeBatteryPercent(raw: Int): Int? = when {
-        // Bluetrum (Space Travel 2, etc.) reports 0x00 when an earbud is offline/in-case;
-        // live connected earbuds are always >= 1%.
-        raw in 1..100 -> raw
-        // Jieli / BES TWS firmware encodes charging state in bit 7 (0x80 | 1..100)
-        raw in 129..228 -> raw and 0x7F
-        else -> null
-    }
-
-    private fun parseBatteryPayload(payload: ByteArray, activeBtMac: String) {
+    private fun parseBatteryPayload(payload: ByteArray, activeBtMac: String, isResponse: Boolean = false) {
         var single: Int? = null
         var left: Int? = null
         var right: Int? = null
+        var leftCharging: Boolean? = null
+        var rightCharging: Boolean? = null
         var caseBat: Int? = null
         var hasLeftSlot = false
         var hasRightSlot = false
@@ -3924,19 +4155,33 @@ object MoondropProtocolClient {
                     caseRaw = rawLevel
                 }
             }
-            val level = decodeBatteryPercent(rawLevel)
-            if (level != null) {
+            val reading = GaiaBatteryDecoder.decode(rawLevel)
+            if (reading != null) {
                 when (id) {
-                    0 -> single = level
-                    1 -> left = level
-                    2 -> right = level
-                    3 -> caseBat = level
+                    0 -> single = reading.percent
+                    1 -> {
+                        left = reading.percent
+                        leftCharging = reading.isCharging
+                    }
+                    2 -> {
+                        right = reading.percent
+                        rightCharging = reading.isCharging
+                    }
+                    3 -> caseBat = reading.percent
                 }
             }
             i += 2
         }
+        // When we explicitly queried [0x01, 0x02] on a dual-earbud TWS model and firmware responds
+        // with only one earbud slot (omitting the in-case earbud instead of sending 0x00/0xFF),
+        // treat the omitted side as offline so it never stays frozen at a stale percentage.
+        val clearMissingLeft = isResponse && !activeProfile.isSingleBattery && hasRightSlot && !hasLeftSlot
+        val clearMissingRight = isResponse && !activeProfile.isSingleBattery && hasLeftSlot && !hasRightSlot
         if (single != null || left != null || right != null || caseBat != null || hasLeftSlot || hasRightSlot || hasCaseSlot) {
-            batterySplitRetried = false
+            if (caseBat != null) {
+                batterySplitRetried = false
+                caseBatteryQueryRejected = false
+            }
             val prevState = MoondropStateStore.state.value
             val resolvedCase = caseBat ?: prevState.caseBattery
             if (hasCaseSlot && !prevState.supportsCaseBattery) {
@@ -3947,8 +4192,8 @@ object MoondropProtocolClient {
             logInfo(
                 "GAIA Battery -> " + buildList {
                     single?.let { add("Single=$it%") }
-                    if (left != null) add("L=$left%") else if (hasLeftSlot) add("L=offline")
-                    if (right != null) add("R=$right%") else if (hasRightSlot) add("R=offline")
+                    if (left != null) add("L=$left%${if (leftCharging == true) "⚡" else ""}") else if (hasLeftSlot || clearMissingLeft) add("L=offline")
+                    if (right != null) add("R=$right%${if (rightCharging == true) "⚡" else ""}") else if (hasRightSlot || clearMissingRight) add("R=offline")
                     when {
                         caseBat != null -> add("Case=$caseBat%")
                         hasCaseSlot && resolvedCase != null -> add("Case=$resolvedCase% (cached)")
@@ -3959,10 +4204,28 @@ object MoondropProtocolClient {
             updateBtDeviceState(activeBtMac) {
                 it.copy(
                     overallBattery = single ?: it.overallBattery,
-                    // If slot 1 or 2 is explicitly reported as 0xFF/offline, clear that earbud's battery
-                    // so single-earbud mode is detected accurately!
-                    leftBattery = if (hasLeftSlot) left else it.leftBattery,
-                    rightBattery = if (hasRightSlot) right else it.rightBattery,
+                    // If slot 1 or 2 is explicitly reported as 0x00/0xFF or omitted in a full L+R response,
+                    // clear that earbud's battery so single-earbud mode is detected accurately!
+                    leftBattery = when {
+                        hasLeftSlot -> left
+                        clearMissingLeft -> null
+                        else -> it.leftBattery
+                    },
+                    rightBattery = when {
+                        hasRightSlot -> right
+                        clearMissingRight -> null
+                        else -> it.rightBattery
+                    },
+                    leftCharging = when {
+                        hasLeftSlot -> leftCharging
+                        clearMissingLeft -> null
+                        else -> it.leftCharging
+                    },
+                    rightCharging = when {
+                        hasRightSlot -> rightCharging
+                        clearMissingRight -> null
+                        else -> it.rightCharging
+                    },
                     caseBattery = caseBat ?: it.caseBattery,
                     supportsCaseBattery = it.supportsCaseBattery || hasCaseSlot,
                 )
@@ -4011,7 +4274,9 @@ object MoondropProtocolClient {
     private fun parseAudioCurationMode(payload: ByteArray, activeBtMac: String) {
         if (payload.isEmpty()) return
         val dev = payload[0].toInt() and 0xFF
-        val mapped = activeProfile.acGetMap?.get(dev)
+        val prefs = AppPreferences.settings.value
+        val mapped = (if (prefs.customAncMapEnabled) CustomAncOverrideMapper.rxMode(dev, prefs.customAncMap) else null)
+            ?: activeProfile.acGetMap?.get(dev)
             ?: activeProfile.acSetMap.entries.firstOrNull { it.value == dev }?.key
             ?: return
         val changed = MoondropStateStore.state.value.ancMode != mapped
@@ -4027,7 +4292,9 @@ object MoondropProtocolClient {
     private fun parseAncV2Mode(payload: ByteArray, activeBtMac: String) {
         if (payload.isEmpty()) return
         val dev = payload[0].toInt() and 0xFF
-        val mapped = activeProfile.ancV2GetMap?.get(dev)
+        val prefs = AppPreferences.settings.value
+        val mapped = (if (prefs.customAncMapEnabled) CustomAncOverrideMapper.rxMode(dev, prefs.customAncMap) else null)
+            ?: activeProfile.ancV2GetMap?.get(dev)
             ?: when (dev) {
                 0 -> AncMode.NORMAL
                 1 -> AncMode.ANC
@@ -4101,7 +4368,7 @@ object MoondropProtocolClient {
                     updateBtDeviceState(activeBtMac) {
                         it.copy(
                             currentEqPreset = preset,
-                            eqStatusMessage = "Synced with earbuds",
+                            eqStatusMessage = "Synced with device",
                         )
                     }
                     logInfo("EQ current preset: $preset")
@@ -4169,6 +4436,7 @@ object MoondropProtocolClient {
                         it.copy(
                             eqProfile = mergedProfile,
                             eqHardwareEditable = editable,
+                            btEqHasPreamp = chunk.hasPreamp,
                             eqStatusMessage = if (editable) {
                                 "${mergedProfile.bands.size}-band PEQ synced"
                             } else {
@@ -4188,6 +4456,7 @@ object MoondropProtocolClient {
     fun disconnect() {
         pendingConnectRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingConnectRunnable = null
+        cancelPendingRoleSwitchRecover()
         cancelPendingProbeRunnables()
         clearPendingBleReconnect()
         synchronized(linkLock) {
@@ -4236,6 +4505,7 @@ object MoondropProtocolClient {
 
         pendingConnectRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingConnectRunnable = null
+        cancelPendingRoleSwitchRecover()
         cancelPendingProbeRunnables()
         clearPendingBleReconnect()
         synchronized(linkLock) {
@@ -4244,6 +4514,9 @@ object MoondropProtocolClient {
         }
 
         ioExecutor.execute {
+            // Mark intentionalClose BEFORE sending DISCONNECT_SELF so an immediate RFCOMM EOF
+            // during the 200ms settle window never triggers scheduleRoleSwitchAutoRecover().
+            intentionalClose = true
             // 1. Earbud-side Bluetooth disconnect via GAIA F_ONEBRINGTWO cmd 0x07 (no root required!)
             if (isLinkActive() && !selfHostMac.isNullOrBlank()) {
                 val hex = selfHostMac.replace(":", "").trim()
@@ -4276,6 +4549,8 @@ object MoondropProtocolClient {
                     rightBattery = null,
                     caseBattery = null,
                     overallBattery = null,
+                    gaiaBatteryFallbackAllowed = false,
+                    protocolType = ProtocolType.UNKNOWN,
                     dualConnectedHosts = emptyList(),
                 )
             }
