@@ -8,6 +8,7 @@ keystore/
 keystore.properties
 *.jks
 *.keystore
+!app/debug.keystore
 *.p12
 *.pfx
 *.pem
