@@ -1,0 +1,89 @@
+name: Bluetooth Device Report
+description: Report test results for a Moondrop Bluetooth TWS, headphone, or speaker
+title: "[Bluetooth]: "
+labels: ["device-support", "bluetooth"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing MoonPair on your Bluetooth hardware! Fill out the details below so we can verify or improve support for your model.
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Moondrop Device Model
+      description: Exact product name (and Bluetooth display name if different)
+      placeholder: e.g. MOONDROP Golden Ages 2 / Space Travel 2
+    validations:
+      required: true
+
+  - type: input
+    id: firmware_version
+    attributes:
+      label: Firmware Version (Optional)
+      description: Shown below the device name when connected
+      placeholder: e.g. 1.6.0
+
+  - type: input
+    id: app_version
+    attributes:
+      label: MoonPair Version
+      placeholder: e.g. 1.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Phone Model & Android Version
+      placeholder: e.g. Pixel 9 / Android 16 (Stock)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: working_features
+    attributes:
+      label: Working Features (Bluetooth)
+      description: Check everything that worked reliably on your device
+      options:
+        - label: Device detected & connected automatically
+        - label: Battery levels accurate (L / R / Case or Single)
+        - label: Noise Control (ANC / Normal / Transparency / Wind / Adaptive)
+        - label: Output Gain
+        - label: Touch Settings & Mode Cycle Order
+        - label: Parametric EQ (Read / Live Preview / Apply)
+        - label: Spatial Audio / Indicator LED / Prompt Sound / Dual-Device / Wear Detection
+        - label: Connection Popup, Notification Controls & Quick Settings Tiles
+        - label: Nearby Pairing Popup (unpaired detection & Connect, Android 12+)
+
+  - type: textarea
+    id: issues_found
+    attributes:
+      label: Issues, Mismatched Codes, or Missing Controls
+      description: Mention anything that didn't work (e.g., ANC & Transparency swapped, EQ failed to apply, missing touch gesture)
+      placeholder: Describe any unexpected behavior or note if everything worked cleanly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics_log
+    attributes:
+      label: Protocol Diagnostics Log
+      description: Open Settings → Advanced → Protocol Diagnostics, tap Copy, and paste the log here
+      render: text
+
+  - type: textarea
+    id: nearby_ble_capture
+    attributes:
+      label: Nearby Pairing BLE Capture (Optional)
+      description: |
+        If Nearby Pairing didn't detect your unpaired earbuds or failed to connect, put them into pairing mode next to your phone, scan with **nRF Connect for Mobile**, expand the device, tap **RAW**, and paste:
+        1. RAW advertisement hex (e.g. `0x02010203FF4206...`)
+        2. Advertised Name, Flags, Device Type (`CLASSIC and LE` or `LE only`), and RSSI right next to the phone
+        3. Whether Android's *Pair new device* screen shows two entries (headset icon + generic Bluetooth icon) or one (no need to include your full MAC address)
+        4. Or note if nothing showed up in BLE Scanner (Classic-only pairing mode)
+      placeholder: |
+        RAW hex: 0x...
+        Advertised Name / Flags / Device Type / RSSI: e.g. Space Travel 2 · LE General Discoverable · CLASSIC and LE · -55 dBm
+        Android Pair new device entries: e.g. 2 entries (headset + generic BT) / 1 entry
+      render: text
