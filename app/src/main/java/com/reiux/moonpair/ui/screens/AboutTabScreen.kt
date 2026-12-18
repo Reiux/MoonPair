@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -431,6 +431,7 @@ fun AboutTabScreen(
     val creditAutoEq = stringResource(R.string.about_credit_autoeq)
     val creditMaterialKolor = stringResource(R.string.about_credit_materialkolor)
     var creditsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showFaqSheet by rememberSaveable { mutableStateOf(false) }
 
     val developerLinks = remember(developerRole, githubSub) {
         listOf(
@@ -662,6 +663,176 @@ fun AboutTabScreen(
             }
         }
 
+        // Help & FAQ Section (4-theme card opening collapsible FAQ sheet)
+        item {
+            val faqTitle = stringResource(R.string.about_faq_title)
+            val faqSub = stringResource(R.string.about_faq_sub)
+            if (isExpressive) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.about_section_help),
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                    val faqShape = RoundedCornerShape(24.dp)
+                    Surface(
+                        onClick = { showFaqSheet = true },
+                        shape = faqShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(faqShape),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(MaterialShapes.Sunny.toShape())
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = faqTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = faqSub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            } else if (isHyperOs) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedSectionHeader(title = stringResource(R.string.about_section_help))
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = tokens.cardRadius,
+                        insideMargin = PaddingValues(0.dp),
+                        colors = MiuixCardDefaults.defaultColors(color = tokens.card),
+                    ) {
+                        SuperArrow(
+                            title = faqTitle,
+                            summary = faqSub,
+                            startAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 14.dp)
+                                        .requiredSize(42.dp)
+                                        .clip(miuixShape(12.dp))
+                                        .background(tokens.accentFill),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            onClick = { showFaqSheet = true },
+                        )
+                    }
+                }
+            } else {
+                val isMonolith = style == AppThemeStyle.MONOLITH
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedSectionHeader(title = stringResource(R.string.about_section_help))
+                    ThemedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showFaqSheet = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            val iconShape = if (isMonolith) RoundedCornerShape(10.dp) else CircleShape
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(iconShape)
+                                    .background(tokens.track)
+                                    .border(if (isMonolith) 1.dp else 0.5.dp, tokens.border, iconShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = if (isMonolith) faqTitle.uppercase() else faqTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = if (isMonolith) DotoDisplayFamily else PlusJakartaSansFamily,
+                                        fontWeight = if (isMonolith) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
+                                        letterSpacing = if (isMonolith) 0.6.sp else 0.sp,
+                                    ),
+                                    color = tokens.fgPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (isMonolith) faqSub.uppercase() else faqSub,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                                    ),
+                                    color = tokens.fgSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = tokens.fgMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Credits & Acknowledgements Section (Collapsible Accordion across all 4 themes)
         item {
             val chevronRotation by animateFloatAsState(
@@ -696,16 +867,19 @@ fun AboutTabScreen(
                             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                             label = "creditsHeaderCorner",
                         )
+                        val creditsHeaderShape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            topEnd = 24.dp,
+                            bottomStart = headerBottomCorner,
+                            bottomEnd = headerBottomCorner,
+                        )
                         Surface(
                             onClick = { creditsExpanded = !creditsExpanded },
-                            shape = RoundedCornerShape(
-                                topStart = 24.dp,
-                                topEnd = 24.dp,
-                                bottomStart = headerBottomCorner,
-                                bottomEnd = headerBottomCorner,
-                            ),
+                            shape = creditsHeaderShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(creditsHeaderShape),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -1235,6 +1409,11 @@ fun AboutTabScreen(
             onOpenUrl(url)
         },
         onDismiss = { availableUpdate = null },
+    )
+
+    AboutFaqSheet(
+        show = showFaqSheet,
+        onDismiss = { showFaqSheet = false },
     )
 }
 
@@ -2049,7 +2228,9 @@ private fun AboutLinkCard(
         onClick = onClick,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -2146,7 +2327,9 @@ private fun AboutUpdateCheckCard(
         enabled = !checking,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -2240,12 +2423,12 @@ private fun ThemedUpdateCheckRow(
             .clickable(enabled = !checking, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         val badgeShape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(44.dp)
                 .clip(badgeShape)
                 .background(if (hasUpdate) tokens.accentFill else tokens.track)
                 .border(
@@ -2256,19 +2439,19 @@ private fun ThemedUpdateCheckRow(
             contentAlignment = Alignment.Center,
         ) {
             if (checking) {
-                ThemedSpinner(size = 17.dp)
+                ThemedSpinner(size = 18.dp)
             } else {
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdateAlt,
                     contentDescription = null,
                     tint = tokens.accent,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = if (isMonolith) {
@@ -2276,10 +2459,10 @@ private fun ThemedUpdateCheckRow(
                 } else {
                     stringResource(R.string.about_check_updates_title)
                 },
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
-                    fontSize = if (isMonolith) 12.5.sp else MaterialTheme.typography.titleSmall.fontSize,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (isMonolith) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
+                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleMedium.fontFamily,
+                    fontSize = if (isMonolith) 13.5.sp else MaterialTheme.typography.titleMedium.fontSize,
                 ),
                 color = tokens.fgPrimary,
                 maxLines = 1,
@@ -2356,7 +2539,7 @@ private fun AppUpdateAvailableDialog(
                 MiuixIconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.action_cancel),
+                        contentDescription = stringResource(R.string.action_close),
                         tint = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp),
                     )
@@ -2437,19 +2620,7 @@ private fun AppUpdateAvailableDialog(
         sheetState = sheetState,
         sheetMaxWidth = posture.adaptiveSheetMaxWidth(600.dp),
         contentWindowInsets = { adaptiveSheetWindowInsets(600) },
-        dragHandle = {
-            if (isExpressive) {
-                BottomSheetDefaults.DragHandle()
-            } else {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 6.dp)
-                        .width(if (isMonolith) 32.dp else 36.dp)
-                        .height(if (isStudio) 1.dp else 2.dp)
-                        .background(tokens.border),
-                )
-            }
-        },
+        dragHandle = null,
         shape = when {
             isMonolith -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
             isStudio -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
@@ -2462,10 +2633,10 @@ private fun AppUpdateAvailableDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = sheetMaxHeight)
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .padding(bottom = 12.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
             // Pinned Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2617,13 +2788,13 @@ private fun AppUpdateAvailableDialog(
                     ThemedSecondaryButton(
                         text = stringResource(R.string.action_cancel),
                         onClick = onDismiss,
-                        height = 44.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                     ThemedPrimaryButton(
                         text = stringResource(R.string.about_update_open_github),
                         onClick = { onOpenRelease(update.releaseUrl) },
-                        height = 44.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -2709,6 +2880,243 @@ private fun CreditAvatarPreviewStrip(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AboutFaqSheet(
+    show: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val style = MoondropDesign.style
+    val tokens = MoondropDesign.tokens
+    val posture = LocalWindowPosture.current
+    val isHyperOs = style == AppThemeStyle.HYPEROS
+    val isExpressive = style == AppThemeStyle.EXPRESSIVE
+    val isStudio = style == AppThemeStyle.STUDIO
+    val isMonolith = style == AppThemeStyle.MONOLITH
+
+    if (!isHyperOs && !show) return
+
+    val faqItems = listOf(
+        stringResource(R.string.about_faq_q1) to stringResource(R.string.about_faq_a1),
+        stringResource(R.string.about_faq_q2) to stringResource(R.string.about_faq_a2),
+        stringResource(R.string.about_faq_q3) to stringResource(R.string.about_faq_a3),
+        stringResource(R.string.about_faq_q4) to stringResource(R.string.about_faq_a4),
+        stringResource(R.string.about_faq_q5) to stringResource(R.string.about_faq_a5),
+        stringResource(R.string.about_faq_q6) to stringResource(R.string.about_faq_a6),
+        stringResource(R.string.about_faq_q7) to stringResource(R.string.about_faq_a7),
+    )
+
+    var expandedIndex by rememberSaveable(show) { mutableStateOf<Int?>(null) }
+
+    val sheetMaxHeight = if (posture.isTabletopPosture) {
+        adaptiveSheetContentMaxHeight(
+            isHyperOs = isHyperOs,
+            isExpressive = isExpressive,
+            hasDragHandle = !isHyperOs,
+        )
+    } else {
+        (posture.screenHeightDp * 0.80f).dp.coerceIn(300.dp, 680.dp)
+    }
+
+    val faqListBody: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = sheetMaxHeight)
+                .hyperOsScrollPhysics(isHyperOs)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (isExpressive) 6.dp else 8.dp),
+        ) {
+            faqItems.forEachIndexed { idx, (question, answer) ->
+                val expanded = expandedIndex == idx
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (expanded) 180f else 0f,
+                    animationSpec = if (isExpressive) {
+                        MaterialTheme.motionScheme.fastSpatialSpec()
+                    } else {
+                        spring(dampingRatio = 0.85f, stiffness = 450f)
+                    },
+                    label = "aboutFaqChevron_$idx",
+                )
+                val itemShape = when {
+                    isExpressive -> RoundedCornerShape(18.dp)
+                    isHyperOs -> miuixShape(16.dp)
+                    isMonolith -> RoundedCornerShape(8.dp)
+                    else -> RoundedCornerShape(14.dp)
+                }
+                val itemBg = when {
+                    isExpressive && expanded -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    isExpressive -> MaterialTheme.colorScheme.surfaceContainer
+                    isHyperOs -> MiuixTheme.colorScheme.surfaceContainerHigh
+                    expanded -> tokens.cardElevated
+                    else -> tokens.card
+                }
+                val itemBorder = when {
+                    isExpressive || isHyperOs -> null
+                    isMonolith -> BorderStroke(1.dp, if (expanded) tokens.accent else tokens.border)
+                    else -> BorderStroke(0.5.dp, if (expanded) tokens.accent.copy(alpha = 0.55f) else tokens.border)
+                }
+                Surface(
+                    onClick = { expandedIndex = if (expanded) null else idx },
+                    shape = itemShape,
+                    color = itemBg,
+                    border = itemBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(itemShape),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = if (isMonolith) question.uppercase() else question,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                ),
+                                color = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = if (expanded) {
+                                    if (isExpressive) MaterialTheme.colorScheme.primary else tokens.accent
+                                } else {
+                                    if (isExpressive) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgMuted
+                                },
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .rotate(chevronRotation),
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = expanded,
+                            enter = expandVertically(
+                                if (isExpressive) MaterialTheme.motionScheme.defaultSpatialSpec() else spring(dampingRatio = 0.9f, stiffness = 420f),
+                            ) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                            exit = shrinkVertically(
+                                if (isExpressive) MaterialTheme.motionScheme.fastSpatialSpec() else spring(dampingRatio = 0.9f, stiffness = 480f),
+                            ) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                        ) {
+                            Text(
+                                text = answer,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
+                                ),
+                                color = if (isExpressive) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgSecondary,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isHyperOs) {
+        WindowBottomSheet(
+            show = show,
+            title = stringResource(R.string.about_faq_title),
+            endAction = {
+                MiuixIconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+            sheetMaxWidth = posture.adaptiveSheetMaxWidth(600.dp),
+            onDismissRequest = onDismiss,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+            ) {
+                faqListBody()
+            }
+        }
+        return
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = adaptiveModalSheetModifier(),
+        sheetState = sheetState,
+        sheetMaxWidth = posture.adaptiveSheetMaxWidth(600.dp),
+        contentWindowInsets = { adaptiveSheetWindowInsets(600) },
+        dragHandle = null,
+        shape = when {
+            isMonolith -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            isStudio -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            else -> MaterialTheme.shapes.extraLarge
+        },
+        containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else tokens.canvas,
+        contentColor = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (isMonolith) stringResource(R.string.about_faq_title).uppercase() else stringResource(R.string.about_faq_title),
+                    style = when {
+                        isMonolith -> MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = DotoDisplayFamily,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                        )
+                        isExpressive -> MaterialTheme.typography.headlineSmallEmphasized
+                        else -> MaterialTheme.typography.titleLarge
+                    },
+                    color = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
+                )
+                val closeShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
+                Surface(
+                    onClick = onDismiss,
+                    shape = closeShape,
+                    color = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerHigh else tokens.track,
+                    border = if (isExpressive) null else BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(closeShape),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = if (isExpressive) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            faqListBody()
         }
     }
 }

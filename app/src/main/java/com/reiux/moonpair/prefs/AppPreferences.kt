@@ -1,12 +1,22 @@
 package com.reiux.moonpair.prefs
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.annotation.StringRes
 import com.reiux.moonpair.BuildConfig
 import com.reiux.moonpair.R
+import com.reiux.moonpair.bluetooth.CustomFrCurve
+import com.reiux.moonpair.bluetooth.CustomFrParser
 import com.reiux.moonpair.bluetooth.PeEqCodec
+import com.reiux.moonpair.service.OnConnectScene
+import com.reiux.moonpair.service.QsUsbTileAction
+import com.reiux.moonpair.service.SceneAutomationEngine
+import com.reiux.moonpair.usb.IemRigProfile
+import com.reiux.moonpair.usb.RigSwitchPlanner
+import com.reiux.moonpair.usb.UsbFactoryVaultEntry
+import com.reiux.moonpair.usb.UsbNvramVault
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +41,19 @@ data class PerAppProfileRule(
     val ancModeName: String? = null,
     val eqPresetId: String? = null,
     val revertOnExit: Boolean = false,
+    // Feature #3: Device/Rig scoping & multi-field BT/USB scene actions (all default null/false for v1.0.0 migration)
+    val deviceScopeKey: String? = null,
+    val eqFlatBypass: Boolean = false,
+    val btGainLevelName: String? = null,
+    val btSpatialEnabled: Boolean? = null,
+    val btDynamicBassEnabled: Boolean? = null,
+    val btLedEnabled: Boolean? = null,
+    val usbAmpMode: Int? = null,
+    val usbGainTier: Int? = null,
+    val usbDacFilterIndex: Int? = null,
+    val usbMicEnc: Boolean? = null,
+    val usbMicMonitor: Boolean? = null,
+    val rigId: String? = null,
 )
 
 enum class AppThemeStyle(
@@ -125,6 +148,7 @@ data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
     val hyperOsFloatingNavBar: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+    val liteVisualEffects: Boolean = false,
     val useDynamicColor: Boolean = true,
     val useHyperOsMonet: Boolean = false,
     val colorSpec: AppColorSpec = AppColorSpec.SPEC_2025,
@@ -132,6 +156,8 @@ data class AppSettings(
     val seedColorArgb: Int = 0xFF3482FF.toInt(),
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val autoPopupEnabled: Boolean = true,
+    val nearbyPairingPopupEnabled: Boolean = true,
+    val backgroundMonitorEnabled: Boolean = true,
     val hideOnLockScreen: Boolean = true,
     val hideInLandscape: Boolean = true,
     val ongoingNotificationEnabled: Boolean = true,
@@ -141,6 +167,21 @@ data class AppSettings(
     // Per-app auto-profiles (opt-in, off by default)
     val perAppProfilesEnabled: Boolean = false,
     val perAppRules: List<PerAppProfileRule> = emptyList(),
+    // Feature #3: Zero-flicker playback grace-hold, built-in voice-call scene, on-connect defaults & programmable QS tiles
+    val playbackGraceHoldEnabled: Boolean = true,
+    val voiceCallAutoSceneEnabled: Boolean = false,
+    val onConnectScenes: Map<String, OnConnectScene> = emptyMap(),
+    val qsUsbTileAction: QsUsbTileAction = QsUsbTileAction.AUTO,
+    val qsFavoritePresetIds: Set<String> = emptySet(),
+    val lastPresetIdByDevice: Map<String, String> = emptyMap(),
+    // USB NVRAM Read-Before-Write Factory Vault & custom slot labels
+    val usbFactoryVault: Map<String, UsbFactoryVaultEntry> = emptyMap(),
+    val usbSlotNames: Map<String, String> = emptyMap(),
+    // Multi-IEM "Gear Rack" virtual rigs for USB-C DACs
+    val iemRigs: List<IemRigProfile> = emptyList(),
+    val activeRigIdByDac: Map<String, String> = emptyMap(),
+    // Feature #5: User-imported custom FR curves bound to BT devices or USB IEM Rigs
+    val customFrCurves: Map<String, CustomFrCurve> = emptyMap(),
     // Advanced custom mappings (order: [Normal, ANC, Transparency, Wind])
     val customAncMapEnabled: Boolean = false,
     val customAncMap: List<Int> = listOf(1, 2, 4, 3),
@@ -161,7 +202,6 @@ data class AppSettings(
     // Multi-device testing toggle in Advanced settings
     val simulateSecondEarbud: Boolean = false,
     val simulateOtherEarbuds: Boolean = false,
-    val simulateEchoA: Boolean = false,
     val simulateOfficialUsbDacs: Boolean = false,
     val simulateNoDevices: Boolean = false,
 )
@@ -179,6 +219,7 @@ object AppPreferences {
     private const val KEY_THEME_MODE = "app_theme_mode"
     private const val KEY_AMOLED_DARK = "amoled_dark"
     private const val KEY_HYPEROS_FLOATING_NAV = "hyperos_floating_nav_bar"
+    private const val KEY_LITE_VISUAL_EFFECTS = "lite_visual_effects"
     private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
     private const val KEY_USE_HYPEROS_MONET = "use_hyperos_monet"
     private const val KEY_COLOR_SPEC = "color_spec"
@@ -186,6 +227,8 @@ object AppPreferences {
     private const val KEY_SEED_COLOR_ARGB = "seed_color_argb"
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_AUTO_POPUP = "auto_popup"
+    private const val KEY_NEARBY_PAIRING_POPUP = "nearby_pairing_popup"
+    private const val KEY_BG_MONITOR = "background_monitor_enabled"
     private const val KEY_HIDE_LOCKSCREEN = "hide_lockscreen"
     private const val KEY_ST2_BLACK = "space_travel_2_black"
     private const val KEY_ST1_WHITE = "space_travel_1_white"
@@ -203,6 +246,17 @@ object AppPreferences {
     private const val KEY_EQ_PRESETS = "saved_eq_presets_json"
     private const val KEY_PER_APP_ENABLED = "per_app_profiles_enabled"
     private const val KEY_PER_APP_RULES = "per_app_profile_rules_json"
+    private const val KEY_PLAYBACK_GRACE_HOLD = "playback_grace_hold_enabled"
+    private const val KEY_VOICE_CALL_AUTO_SCENE = "voice_call_auto_scene_enabled"
+    private const val KEY_ON_CONNECT_SCENES = "on_connect_scenes_v1"
+    private const val KEY_QS_USB_TILE_ACTION = "qs_usb_tile_action"
+    private const val KEY_QS_FAVORITE_PRESETS = "qs_favorite_preset_ids"
+    private const val KEY_LAST_PRESET_BY_DEVICE = "last_preset_id_by_device_json"
+    private const val KEY_USB_FACTORY_VAULT = "usb_factory_vault_json"
+    private const val KEY_USB_SLOT_NAMES = "usb_slot_names_json"
+    private const val KEY_IEM_RIGS = "iem_rigs_v1"
+    private const val KEY_ACTIVE_RIG_BY_DAC = "active_rig_by_dac_json"
+    private const val KEY_CUSTOM_FR_CURVES = "custom_fr_curves_v1"
 
     private const val KEY_CUSTOM_ANC_ENABLED = "custom_anc_enabled"
     private const val KEY_CUSTOM_ANC_MAP = "custom_anc_map"
@@ -214,6 +268,7 @@ object AppPreferences {
     private const val KEY_SIMULATE_ECHO_A = "simulate_echo_a"
     private const val KEY_SIMULATE_OFFICIAL_USB_DACS = "simulate_official_usb_dacs"
     private const val KEY_SIMULATE_NO_DEVICES = "simulate_no_devices"
+    private const val KEY_LAST_SIM_DEVICE_MAC = "last_sim_device_mac"
 
     private val DEFAULT_TRACK_LABELS = listOf("Off", "30°", "Surround")
 
@@ -274,6 +329,11 @@ object AppPreferences {
                 amoledDark = sp.getBoolean(KEY_AMOLED_DARK, false),
                 hyperOsFloatingNavBar = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     sp.getBoolean(KEY_HYPEROS_FLOATING_NAV, true),
+                liteVisualEffects = if (sp.contains(KEY_LITE_VISUAL_EFFECTS)) {
+                    sp.getBoolean(KEY_LITE_VISUAL_EFFECTS, false)
+                } else {
+                    isEntryLevelGpuOrLowRam(appCtx)
+                },
                 useDynamicColor = sp.getBoolean(KEY_USE_DYNAMIC_COLOR, true),
                 useHyperOsMonet = sp.getBoolean(KEY_USE_HYPEROS_MONET, false),
                 colorSpec = AppColorSpec.fromKey(sp.getString(KEY_COLOR_SPEC, null)),
@@ -281,6 +341,8 @@ object AppPreferences {
                 seedColorArgb = sp.getInt(KEY_SEED_COLOR_ARGB, 0xFF3482FF.toInt()),
                 appLanguage = AppLanguage.fromTag(sp.getString(KEY_APP_LANGUAGE, null)),
                 autoPopupEnabled = sp.getBoolean(KEY_AUTO_POPUP, true),
+                nearbyPairingPopupEnabled = sp.getBoolean(KEY_NEARBY_PAIRING_POPUP, true),
+                backgroundMonitorEnabled = sp.getBoolean(KEY_BG_MONITOR, true),
                 hideOnLockScreen = sp.getBoolean(KEY_HIDE_LOCKSCREEN, true),
                 hideInLandscape = sp.getBoolean(KEY_HIDE_LANDSCAPE, true),
                 ongoingNotificationEnabled = sp.getBoolean(KEY_ONGOING_NOTIF, true),
@@ -289,6 +351,18 @@ object AppPreferences {
                 savedEqPresets = decodePresets(sp.getString(KEY_EQ_PRESETS, null)),
                 perAppProfilesEnabled = sp.getBoolean(KEY_PER_APP_ENABLED, false),
                 perAppRules = decodePerAppRules(sp.getString(KEY_PER_APP_RULES, null)),
+                playbackGraceHoldEnabled = sp.getBoolean(KEY_PLAYBACK_GRACE_HOLD, true),
+                voiceCallAutoSceneEnabled = sp.getBoolean(KEY_VOICE_CALL_AUTO_SCENE, false),
+                onConnectScenes = SceneAutomationEngine.decodeOnConnectScenes(sp.getString(KEY_ON_CONNECT_SCENES, null)),
+                qsUsbTileAction = QsUsbTileAction.fromKey(sp.getString(KEY_QS_USB_TILE_ACTION, null)),
+                qsFavoritePresetIds = sp.getString(KEY_QS_FAVORITE_PRESETS, null)
+                    ?.split(",")?.mapNotNull { it.trim().ifEmpty { null } }?.toSet() ?: emptySet(),
+                lastPresetIdByDevice = decodeStringMap(sp.getString(KEY_LAST_PRESET_BY_DEVICE, null)),
+                usbFactoryVault = UsbNvramVault.decodeVaultMap(sp.getString(KEY_USB_FACTORY_VAULT, null)),
+                usbSlotNames = decodeStringMap(sp.getString(KEY_USB_SLOT_NAMES, null)),
+                iemRigs = RigSwitchPlanner.decodeRigs(sp.getString(KEY_IEM_RIGS, null)),
+                activeRigIdByDac = decodeStringMap(sp.getString(KEY_ACTIVE_RIG_BY_DAC, null)),
+                customFrCurves = CustomFrParser.decodeCustomFrMap(sp.getString(KEY_CUSTOM_FR_CURVES, null)),
                 customAncMapEnabled = sp.getBoolean(KEY_CUSTOM_ANC_ENABLED, false),
                 customAncMap = ancMap,
                 forceShowWindToggle = sp.getBoolean(KEY_FORCE_SHOW_WIND, false),
@@ -305,8 +379,10 @@ object AppPreferences {
                 nekocakeBlack = sp.getBoolean(KEY_NEKOCAKE_BLACK, false),
                 simulateSecondEarbud = BuildConfig.DEBUG && sp.getBoolean(KEY_SIMULATE_SECOND_EARBUD, false),
                 simulateOtherEarbuds = BuildConfig.DEBUG && sp.getBoolean(KEY_SIMULATE_OTHER_EARBUDS, false),
-                simulateEchoA = BuildConfig.DEBUG && sp.getBoolean(KEY_SIMULATE_ECHO_A, false),
-                simulateOfficialUsbDacs = BuildConfig.DEBUG && sp.getBoolean(KEY_SIMULATE_OFFICIAL_USB_DACS, false),
+                simulateOfficialUsbDacs = BuildConfig.DEBUG && (
+                    sp.getBoolean(KEY_SIMULATE_OFFICIAL_USB_DACS, false) ||
+                        sp.getBoolean(KEY_SIMULATE_ECHO_A, false)
+                    ),
                 simulateNoDevices = BuildConfig.DEBUG && sp.getBoolean(KEY_SIMULATE_NO_DEVICES, false),
             )
             initialized = true
@@ -348,6 +424,36 @@ object AppPreferences {
         val effective = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enabled
         prefs?.edit()?.putBoolean(KEY_HYPEROS_FLOATING_NAV, effective)?.apply()
         _settings.update { it.copy(hyperOsFloatingNavBar = effective) }
+    }
+
+    fun setLiteVisualEffects(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_LITE_VISUAL_EFFECTS, enabled)?.apply()
+        _settings.update { it.copy(liteVisualEffects = enabled) }
+    }
+
+    fun isEntryLevelGpuOrLowRam(context: Context): Boolean {
+        val am = context.getSystemService(ActivityManager::class.java)
+        if (am != null) {
+            if (am.isLowRamDevice) return true
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            if (memInfo.totalMem in 1L..4_500_000_000L) return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val soc = Build.SOC_MODEL.uppercase()
+            if (soc.startsWith("SM4375") ||
+                soc.startsWith("SM4450") ||
+                soc.startsWith("SM4635") ||
+                soc.startsWith("SM6225") ||
+                soc.startsWith("MT676") ||
+                soc.startsWith("MT678") ||
+                soc.startsWith("T6")
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun setUseDynamicColor(context: Context, enabled: Boolean) {
@@ -396,6 +502,18 @@ object AppPreferences {
         init(context)
         prefs?.edit()?.putBoolean(KEY_AUTO_POPUP, enabled)?.apply()
         _settings.update { it.copy(autoPopupEnabled = enabled) }
+    }
+
+    fun setNearbyPairingPopup(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_NEARBY_PAIRING_POPUP, enabled)?.apply()
+        _settings.update { it.copy(nearbyPairingPopupEnabled = enabled) }
+    }
+
+    fun setBackgroundMonitorEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_BG_MONITOR, enabled)?.apply()
+        _settings.update { it.copy(backgroundMonitorEnabled = enabled) }
     }
 
     fun setSpaceTravel2Black(context: Context, enabled: Boolean) {
@@ -534,18 +652,30 @@ object AppPreferences {
         _settings.update { it.copy(simulateOtherEarbuds = effective) }
     }
 
-    fun setSimulateEchoA(context: Context, enabled: Boolean) {
-        init(context)
-        val effective = BuildConfig.DEBUG && enabled
-        prefs?.edit()?.putBoolean(KEY_SIMULATE_ECHO_A, effective)?.apply()
-        _settings.update { it.copy(simulateEchoA = effective) }
-    }
-
     fun setSimulateOfficialUsbDacs(context: Context, enabled: Boolean) {
         init(context)
         val effective = BuildConfig.DEBUG && enabled
-        prefs?.edit()?.putBoolean(KEY_SIMULATE_OFFICIAL_USB_DACS, effective)?.apply()
+        prefs?.edit()?.apply {
+            putBoolean(KEY_SIMULATE_OFFICIAL_USB_DACS, effective)
+            if (!effective) remove(KEY_SIMULATE_ECHO_A)
+            apply()
+        }
         _settings.update { it.copy(simulateOfficialUsbDacs = effective) }
+    }
+
+    fun getLastSimulatedDeviceMac(context: Context): String? {
+        if (!BuildConfig.DEBUG) return null
+        init(context)
+        return prefs?.getString(KEY_LAST_SIM_DEVICE_MAC, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setLastSimulatedDeviceMac(context: Context, mac: String?) {
+        if (!BuildConfig.DEBUG) return
+        init(context)
+        prefs?.edit()?.apply {
+            if (mac.isNullOrBlank()) remove(KEY_LAST_SIM_DEVICE_MAC) else putString(KEY_LAST_SIM_DEVICE_MAC, mac)
+            apply()
+        }
     }
 
     fun setSimulateNoDevices(context: Context, enabled: Boolean) {
@@ -691,19 +821,111 @@ object AppPreferences {
     fun upsertPerAppRule(context: Context, rule: PerAppProfileRule) {
         init(context)
         synchronized(prefLock) {
-            val updated = listOf(rule) + _settings.value.perAppRules.filterNot { it.packageName == rule.packageName }
+            val updated = listOf(rule) + _settings.value.perAppRules.filterNot {
+                it.packageName == rule.packageName && it.deviceScopeKey == rule.deviceScopeKey
+            }
             prefs?.edit()?.putString(KEY_PER_APP_RULES, encodePerAppRules(updated))?.apply()
             _settings.update { it.copy(perAppRules = updated) }
         }
     }
 
-    fun deletePerAppRule(context: Context, packageName: String) {
+    fun deletePerAppRule(context: Context, packageName: String, deviceScopeKey: String? = null, deleteAllScopes: Boolean = false) {
         init(context)
         synchronized(prefLock) {
-            val updated = _settings.value.perAppRules.filterNot { it.packageName == packageName }
+            val updated = _settings.value.perAppRules.filterNot {
+                it.packageName == packageName && (deleteAllScopes || it.deviceScopeKey == deviceScopeKey)
+            }
             prefs?.edit()?.putString(KEY_PER_APP_RULES, encodePerAppRules(updated))?.apply()
             _settings.update { it.copy(perAppRules = updated) }
         }
+    }
+
+    fun setPlaybackGraceHoldEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_PLAYBACK_GRACE_HOLD, enabled)?.apply()
+        _settings.update { it.copy(playbackGraceHoldEnabled = enabled) }
+    }
+
+    fun setVoiceCallAutoSceneEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        prefs?.edit()?.putBoolean(KEY_VOICE_CALL_AUTO_SCENE, enabled)?.apply()
+        _settings.update { it.copy(voiceCallAutoSceneEnabled = enabled) }
+    }
+
+    fun setOnConnectScene(context: Context, scene: OnConnectScene) {
+        if (scene.deviceKey.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val next = _settings.value.onConnectScenes.toMutableMap()
+            if (scene.hasAnyAction()) next[scene.deviceKey] = scene else next.remove(scene.deviceKey)
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_ON_CONNECT_SCENES, SceneAutomationEngine.encodeOnConnectScenes(immutable))?.apply()
+            _settings.update { it.copy(onConnectScenes = immutable) }
+        }
+    }
+
+    fun setQsUsbTileAction(context: Context, action: QsUsbTileAction) {
+        init(context)
+        prefs?.edit()?.putString(KEY_QS_USB_TILE_ACTION, action.wireKey)?.apply()
+        _settings.update { it.copy(qsUsbTileAction = action) }
+    }
+
+    fun toggleQsFavoritePreset(context: Context, presetId: String) {
+        if (presetId.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val cur = _settings.value.qsFavoritePresetIds
+            val next = if (presetId in cur) cur - presetId else cur + presetId
+            prefs?.edit()?.putString(KEY_QS_FAVORITE_PRESETS, next.joinToString(","))?.apply()
+            _settings.update { it.copy(qsFavoritePresetIds = next) }
+        }
+    }
+
+    fun setLastPresetIdForDevice(context: Context, deviceKey: String, presetId: String?) {
+        if (deviceKey.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val next = _settings.value.lastPresetIdByDevice.toMutableMap()
+            if (presetId.isNullOrBlank()) next.remove(deviceKey) else next[deviceKey] = presetId
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_LAST_PRESET_BY_DEVICE, encodeStringMap(immutable))?.apply()
+            _settings.update { it.copy(lastPresetIdByDevice = immutable) }
+        }
+    }
+
+    fun setCustomFrCurve(context: Context, bindingKey: String, curve: CustomFrCurve) {
+        if (bindingKey.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val next = _settings.value.customFrCurves.toMutableMap()
+            next[bindingKey] = curve
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_CUSTOM_FR_CURVES, CustomFrParser.encodeCustomFrMap(immutable))?.apply()
+            _settings.update { it.copy(customFrCurves = immutable) }
+        }
+    }
+
+    fun removeCustomFrCurve(context: Context, bindingKey: String) {
+        if (bindingKey.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val next = _settings.value.customFrCurves.toMutableMap()
+            next.remove(bindingKey)
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_CUSTOM_FR_CURVES, CustomFrParser.encodeCustomFrMap(immutable))?.apply()
+            _settings.update { it.copy(customFrCurves = immutable) }
+        }
+    }
+
+    fun resolveCustomFrFor(deviceKey: String?, activeRigId: String?): CustomFrCurve? {
+        val map = _settings.value.customFrCurves
+        if (!activeRigId.isNullOrBlank()) {
+            map["RIG:$activeRigId"]?.let { return it }
+        }
+        if (!deviceKey.isNullOrBlank()) {
+            map[deviceKey]?.let { return it }
+        }
+        return null
     }
 
     fun deleteCustomEqPreset(context: Context, id: String) {
@@ -833,6 +1055,139 @@ object AppPreferences {
             ?.apply()
     }
 
+    fun hasUsbFactoryVaultEntry(dacKey: String, slotIndex: Int): Boolean {
+        if (dacKey.isBlank()) return false
+        return UsbNvramVault.slotKey(dacKey, slotIndex) in _settings.value.usbFactoryVault
+    }
+
+    fun getUsbFactoryVaultEntry(dacKey: String, slotIndex: Int): UsbFactoryVaultEntry? {
+        if (dacKey.isBlank()) return null
+        return _settings.value.usbFactoryVault[UsbNvramVault.slotKey(dacKey, slotIndex)]
+    }
+
+    fun captureUsbFactoryVaultIfAbsent(
+        context: Context,
+        dacKey: String,
+        slotIndex: Int,
+        hardwareProfile: PeEqCodec.Profile,
+    ) {
+        if (dacKey.isBlank() || hardwareProfile.bands.isEmpty()) return
+        init(context)
+        synchronized(prefLock) {
+            val current = _settings.value.usbFactoryVault
+            val updated = UsbNvramVault.captureIfAbsent(
+                existing = current,
+                dacKey = dacKey,
+                slotIndex = slotIndex,
+                hardwareProfile = hardwareProfile,
+                nowMs = System.currentTimeMillis(),
+            )
+            if (updated !== current) {
+                prefs?.edit()?.putString(KEY_USB_FACTORY_VAULT, UsbNvramVault.encodeVaultMap(updated))?.apply()
+                _settings.update { it.copy(usbFactoryVault = updated) }
+            }
+        }
+    }
+
+    fun setUsbSlotName(context: Context, dacKey: String, slotIndex: Int, name: String?) {
+        if (dacKey.isBlank()) return
+        init(context)
+        val key = UsbNvramVault.slotKey(dacKey, slotIndex)
+        val clean = name?.trim()?.take(32).orEmpty()
+        synchronized(prefLock) {
+            val next = _settings.value.usbSlotNames.toMutableMap()
+            if (clean.isEmpty()) next.remove(key) else next[key] = clean
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_USB_SLOT_NAMES, encodeStringMap(immutable))?.apply()
+            _settings.update { it.copy(usbSlotNames = immutable) }
+        }
+    }
+
+    fun upsertIemRig(context: Context, rig: IemRigProfile) {
+        init(context)
+        val clean = rig.copy(name = rig.name.trim().take(48).ifEmpty { "My IEM" })
+        synchronized(prefLock) {
+            val existing = _settings.value.iemRigs
+            val idx = existing.indexOfFirst { it.id == clean.id }
+            val updated = if (idx >= 0) {
+                existing.toMutableList().apply { this[idx] = clean }
+            } else {
+                (listOf(clean) + existing).take(64)
+            }
+            prefs?.edit()?.putString(KEY_IEM_RIGS, RigSwitchPlanner.encodeRigs(updated))?.apply()
+            _settings.update { it.copy(iemRigs = updated) }
+        }
+    }
+
+    fun deleteIemRig(context: Context, rigId: String) {
+        init(context)
+        synchronized(prefLock) {
+            val updated = _settings.value.iemRigs.filterNot { it.id == rigId }
+            val nextActive = _settings.value.activeRigIdByDac.filterValues { it != rigId }
+            prefs?.edit()
+                ?.putString(KEY_IEM_RIGS, RigSwitchPlanner.encodeRigs(updated))
+                ?.putString(KEY_ACTIVE_RIG_BY_DAC, encodeStringMap(nextActive))
+                ?.apply()
+            _settings.update { it.copy(iemRigs = updated, activeRigIdByDac = nextActive) }
+        }
+    }
+
+    fun setActiveRigForDac(context: Context, dacKey: String, rigId: String?) {
+        if (dacKey.isBlank()) return
+        init(context)
+        synchronized(prefLock) {
+            val next = _settings.value.activeRigIdByDac.toMutableMap()
+            if (rigId.isNullOrBlank()) next.remove(dacKey) else next[dacKey] = rigId
+            val immutable = next.toMap()
+            prefs?.edit()?.putString(KEY_ACTIVE_RIG_BY_DAC, encodeStringMap(immutable))?.apply()
+            _settings.update { it.copy(activeRigIdByDac = immutable) }
+        }
+    }
+
+    fun importIemRigs(context: Context, incoming: List<IemRigProfile>): Int {
+        if (incoming.isEmpty()) return 0
+        init(context)
+        synchronized(prefLock) {
+            val existing = _settings.value.iemRigs
+            val existingIds = existing.map { it.id }.toMutableSet()
+            val toAdd = mutableListOf<IemRigProfile>()
+            for (r in incoming) {
+                val id = if (r.id.isBlank() || r.id in existingIds) UUID.randomUUID().toString() else r.id
+                existingIds.add(id)
+                toAdd.add(r.copy(id = id, name = r.name.trim().take(48).ifEmpty { "Imported Rig" }))
+            }
+            val updated = (toAdd + existing).take(64)
+            prefs?.edit()?.putString(KEY_IEM_RIGS, RigSwitchPlanner.encodeRigs(updated))?.apply()
+            _settings.update { it.copy(iemRigs = updated) }
+            return toAdd.size
+        }
+    }
+
+    internal fun encodeStringMap(map: Map<String, String>): String {
+        val obj = JSONObject()
+        for ((k, v) in map) {
+            obj.put(k, v)
+        }
+        return obj.toString()
+    }
+
+    internal fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k).trim()
+                if (k.isNotBlank() && v.isNotEmpty()) out[k] = v
+            }
+            out
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
     private fun decodeIntList(raw: String?, expectedSize: Int): List<Int>? {
         if (raw.isNullOrBlank()) return null
         val parsed = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
@@ -931,6 +1286,18 @@ object AppPreferences {
             if (!r.ancModeName.isNullOrBlank()) obj.put("anc", r.ancModeName)
             if (!r.eqPresetId.isNullOrBlank()) obj.put("eq", r.eqPresetId)
             obj.put("revert", r.revertOnExit)
+            if (!r.deviceScopeKey.isNullOrBlank()) obj.put("scope", r.deviceScopeKey)
+            if (r.eqFlatBypass) obj.put("eqFlat", true)
+            if (!r.btGainLevelName.isNullOrBlank()) obj.put("btGain", r.btGainLevelName)
+            r.btSpatialEnabled?.let { obj.put("btSpatial", it) }
+            r.btDynamicBassEnabled?.let { obj.put("btBass", it) }
+            r.btLedEnabled?.let { obj.put("btLed", it) }
+            r.usbAmpMode?.let { obj.put("usbAmp", it) }
+            r.usbGainTier?.let { obj.put("usbGain", it) }
+            r.usbDacFilterIndex?.let { obj.put("usbFilter", it) }
+            r.usbMicEnc?.let { obj.put("usbEnc", it) }
+            r.usbMicMonitor?.let { obj.put("usbMon", it) }
+            if (!r.rigId.isNullOrBlank()) obj.put("rigId", r.rigId)
             arr.put(obj)
         }
         return arr.toString()
@@ -952,6 +1319,18 @@ object AppPreferences {
                             ancModeName = obj.optString("anc").trim().ifEmpty { null },
                             eqPresetId = obj.optString("eq").trim().ifEmpty { null },
                             revertOnExit = obj.optBoolean("revert", false),
+                            deviceScopeKey = obj.optString("scope").trim().ifEmpty { null },
+                            eqFlatBypass = obj.optBoolean("eqFlat", false),
+                            btGainLevelName = obj.optString("btGain").trim().ifEmpty { null },
+                            btSpatialEnabled = if (obj.has("btSpatial")) obj.optBoolean("btSpatial") else null,
+                            btDynamicBassEnabled = if (obj.has("btBass")) obj.optBoolean("btBass") else null,
+                            btLedEnabled = if (obj.has("btLed")) obj.optBoolean("btLed") else null,
+                            usbAmpMode = if (obj.has("usbAmp")) obj.optInt("usbAmp").takeIf { it in 0..1 } else null,
+                            usbGainTier = if (obj.has("usbGain")) obj.optInt("usbGain").takeIf { it in 0..2 } else null,
+                            usbDacFilterIndex = if (obj.has("usbFilter")) obj.optInt("usbFilter").takeIf { it in 1..5 } else null,
+                            usbMicEnc = if (obj.has("usbEnc")) obj.optBoolean("usbEnc") else null,
+                            usbMicMonitor = if (obj.has("usbMon")) obj.optBoolean("usbMon") else null,
+                            rigId = obj.optString("rigId").trim().ifEmpty { null },
                         ),
                     )
                 }

@@ -51,8 +51,8 @@ android {
         applicationId = "com.reiux.moonpair"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10000 // MAJOR*10000 + MINOR*100 + PATCH (matches 1.0.0)
-        versionName = "1.0.0"
+        versionCode = 10100 // MAJOR*10000 + MINOR*100 + PATCH (matches 1.1.0)
+        versionName = "1.1.0"
     }
 
     signingConfigs {

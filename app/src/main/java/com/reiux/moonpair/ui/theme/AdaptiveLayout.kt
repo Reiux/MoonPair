@@ -6,12 +6,17 @@ import android.content.ContextWrapper
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -366,6 +371,7 @@ fun DeskAwareWindowDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -418,6 +424,8 @@ private fun dialogMotionEntranceModifier(): Modifier {
     val posture = LocalWindowPosture.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return Modifier
 
     val initialScale = when (style) {
         AppThemeStyle.EXPRESSIVE -> 0.88f
@@ -478,9 +486,19 @@ fun adaptiveEdgeToEdgeDialogModifier(maxWidth: Dp = 520.dp): Modifier {
         posture.adaptiveDialogMaxHeight()
     }
     return Modifier
-        .then(if (posture.isTabletopPosture) Modifier else Modifier.statusBarsPadding())
-        .navigationBarsPadding()
-        .imePadding()
+        .then(
+            if (posture.isTabletopPosture) {
+                Modifier
+                    .navigationBarsPadding()
+                    .imePadding()
+            } else {
+                // Outside Desk Mode, ApplyDeskModeDialogGravity() sizes the dialog window to
+                // MATCH_PARENT x MATCH_PARENT and applies live system-bar/cutout/IME padding
+                // directly on DialogLayout so DialogLayout.internalOnLayout centers the card
+                // symmetrically inside the exact safe visual area with zero inset feedback jumps.
+                Modifier
+            },
+        )
         .padding(horizontal = 16.dp, vertical = if (posture.isTabletopPosture) 8.dp else 16.dp)
         .widthIn(max = maxWidth)
         .fillMaxWidth()
@@ -489,17 +507,66 @@ fun adaptiveEdgeToEdgeDialogModifier(maxWidth: Dp = 520.dp): Modifier {
 }
 
 /**
+ * Pure safe-area inset math for centered full-screen Compose dialog windows:
+ * returns `[left, top, right, bottom]` pixel paddings for `DialogLayout` so its built-in
+ * centering (`y = padTop + (H - childH - padTop - padBottom) / 2`) places every dialog card
+ * at the exact visual midpoint between the status bar/cutout and the navigation bar (or IME).
+ */
+internal fun computeDialogSafePaddingPx(
+    statusBarTopPx: Int,
+    cutoutTopPx: Int,
+    navBarBottomPx: Int,
+    cutoutBottomPx: Int,
+    imeBottomPx: Int,
+    navBarLeftPx: Int,
+    cutoutLeftPx: Int,
+    navBarRightPx: Int,
+    cutoutRightPx: Int,
+): IntArray = intArrayOf(
+    maxOf(navBarLeftPx, cutoutLeftPx).coerceAtLeast(0),
+    maxOf(statusBarTopPx, cutoutTopPx).coerceAtLeast(0),
+    maxOf(navBarRightPx, cutoutRightPx).coerceAtLeast(0),
+    maxOf(navBarBottomPx, cutoutBottomPx, imeBottomPx).coerceAtLeast(0),
+)
+
+private fun extractDialogSafePaddingPx(insets: WindowInsetsCompat): IntArray {
+    val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+    val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+    val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+    return computeDialogSafePaddingPx(
+        statusBarTopPx = status.top,
+        cutoutTopPx = cutout.top,
+        navBarBottomPx = nav.bottom,
+        cutoutBottomPx = cutout.bottom,
+        imeBottomPx = ime.bottom,
+        navBarLeftPx = nav.left,
+        cutoutLeftPx = cutout.left,
+        navBarRightPx = nav.right,
+        cutoutRightPx = cutout.right,
+    )
+}
+
+/**
  * Configures the enclosing Compose Dialog (`AlertDialog`, `Dialog`, or `DeskAwareWindowDialog`)
  * once on attach for true edge-to-edge system bars (transparent status & navigation bars, cutout
- * coverage, zero legacy XML window animation conflict) on Android 8–17, and anchors it cleanly
- * to the flat lower half in Desk Mode (`isTabletopPosture`).
+ * coverage, zero legacy XML window animation conflict) on Android 8–17:
+ * - Outside Desk Mode: sizes the window to `MATCH_PARENT x MATCH_PARENT` (`lp.y = 0`) and applies
+ *   live `[statusBars | displayCutout]` top padding and `[navigationBars | displayCutout | ime]`
+ *   bottom padding directly onto Compose's `DialogLayout` via a non-destructive insets listener on
+ *   its parent container (`android.R.id.content`). Because `DialogLayout.internalOnLayout` centers
+ *   its Compose child inside `(height - padTop - padBottom)`, every short, tall, scrolling, and
+ *   IME-lifted dialog sits at the exact visual midpoint with zero `WRAP_CONTENT` inset flicker.
+ * - In Desk Mode (`isTabletopPosture`): anchors the dialog cleanly at the bottom below the hinge.
  */
 @Composable
 fun ApplyDeskModeDialogGravity() {
     val posture = LocalWindowPosture.current
     val view = LocalView.current
-    DisposableEffect(view, posture.isTabletopPosture) {
-        val window = (view.parent as? DialogWindowProvider)?.window
+    DisposableEffect(view, posture.isTabletopPosture, posture.screenWidthDp, posture.screenHeightDp) {
+        val dialogLayout = view.parent as? View
+        val window = (dialogLayout as? DialogWindowProvider)?.window
+        val contentHost = dialogLayout?.parent as? View
         if (window != null) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setWindowAnimations(0)
@@ -512,20 +579,45 @@ fun ApplyDeskModeDialogGravity() {
                 window.isNavigationBarContrastEnforced = false
                 window.isStatusBarContrastEnforced = false
             }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                @Suppress("DEPRECATION")
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
+
             val lp = window.attributes
             var changed = false
+            val targetCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else {
+                0
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                lp.layoutInDisplayCutoutMode != targetCutoutMode
             ) {
-                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                lp.layoutInDisplayCutoutMode = targetCutoutMode
                 changed = true
+            }
+
+            val targetWidth = WindowManager.LayoutParams.MATCH_PARENT
+            val targetHeight = if (posture.isTabletopPosture) {
+                WindowManager.LayoutParams.WRAP_CONTENT
+            } else {
+                WindowManager.LayoutParams.MATCH_PARENT
             }
             val targetGravity = if (posture.isTabletopPosture) {
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             } else {
                 Gravity.CENTER
             }
-            if (lp.gravity != targetGravity || lp.y != 0) {
+            if (lp.width != targetWidth ||
+                lp.height != targetHeight ||
+                lp.gravity != targetGravity ||
+                lp.y != 0
+            ) {
+                lp.width = targetWidth
+                lp.height = targetHeight
                 lp.gravity = targetGravity
                 lp.y = 0
                 changed = true
@@ -533,8 +625,47 @@ fun ApplyDeskModeDialogGravity() {
             if (changed) {
                 window.attributes = lp
             }
+
+            if (posture.isTabletopPosture) {
+                if (dialogLayout.paddingLeft != 0 ||
+                    dialogLayout.paddingTop != 0 ||
+                    dialogLayout.paddingRight != 0 ||
+                    dialogLayout.paddingBottom != 0
+                ) {
+                    dialogLayout.setPadding(0, 0, 0, 0)
+                }
+            } else {
+                val applySafePadding: (WindowInsetsCompat?) -> Unit = { rawInsets ->
+                    if (rawInsets != null) {
+                        val pad = extractDialogSafePaddingPx(rawInsets)
+                        if (dialogLayout.paddingLeft != pad[0] ||
+                            dialogLayout.paddingTop != pad[1] ||
+                            dialogLayout.paddingRight != pad[2] ||
+                            dialogLayout.paddingBottom != pad[3]
+                        ) {
+                            dialogLayout.setPadding(pad[0], pad[1], pad[2], pad[3])
+                        }
+                    }
+                }
+                // Seed immediately on frame 1 before initial measure/draw using dialog or host insets
+                val initialInsets = ViewCompat.getRootWindowInsets(window.decorView)
+                    ?: view.context.findHostActivity()?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
+                applySafePadding(initialInsets)
+
+                if (contentHost != null) {
+                    ViewCompat.setOnApplyWindowInsetsListener(contentHost) { v, insets ->
+                        applySafePadding(insets)
+                        ViewCompat.onApplyWindowInsets(v, insets)
+                    }
+                    ViewCompat.requestApplyInsets(contentHost)
+                }
+            }
         }
-        onDispose {}
+        onDispose {
+            if (contentHost != null) {
+                ViewCompat.setOnApplyWindowInsetsListener(contentHost, null)
+            }
+        }
     }
 }
 

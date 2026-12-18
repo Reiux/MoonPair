@@ -41,9 +41,11 @@ data class UsbCapabilities(
     val supportsHardwareEq: Boolean = false,
     val supportsHardwareEqPresets: Boolean = false,
     val supportsFactoryReset: Boolean = false,
+    val supportsFlashSave: Boolean = true,
     val bandCount: Int = 8,
     val sampleRateLabel: String = "96 kHz",
     val spvPeqWriteMode: SpvUsbProtocol.PeqWriteMode = SpvUsbProtocol.PeqWriteMode.STANDARD_BIQUAD,
+    val spvPacketSize: Int = 64,
 ) {
     companion object {
         val ECHO_A = UsbCapabilities(
@@ -75,7 +77,7 @@ data class UsbCapabilities(
             supportsDacFilter = true,
             ledStyle = UsbLedStyle.BINARY_SWITCH,
             supportsPreGain = true,
-            supportsEqPostGain = true,
+            supportsEqPostGain = false,
             supportsHardwareEq = true,
             supportsHardwareEqPresets = true,
             supportsFactoryReset = true,
@@ -91,7 +93,7 @@ data class UsbCapabilities(
             ledStyle = UsbLedStyle.BINARY_SWITCH,
             supportsMicGain = true,
             supportsPreGain = true,
-            supportsEqPostGain = true,
+            supportsEqPostGain = false,
             supportsHardwareEq = true,
             supportsHardwareEqPresets = true,
             supportsFactoryReset = true,
@@ -103,7 +105,7 @@ data class UsbCapabilities(
             protocolFamily = UsbProtocolFamily.SPV,
             supportsMicGain = true,
             supportsPreGain = true,
-            supportsEqPostGain = true,
+            supportsEqPostGain = false,
             supportsHardwareEq = true,
             supportsHardwareEqPresets = true,
             supportsFactoryReset = true,
@@ -118,13 +120,56 @@ data class UsbCapabilities(
             supportsDacFilter = true,
             ledStyle = UsbLedStyle.BINARY_SWITCH,
             supportsPreGain = true,
-            supportsEqPostGain = true,
+            supportsEqPostGain = false,
             supportsHardwareEq = true,
             supportsHardwareEqPresets = false,
             supportsFactoryReset = true,
             bandCount = 32,
             sampleRateLabel = "96 kHz",
             spvPeqWriteMode = SpvUsbProtocol.PeqWriteMode.LONG_ZERO_BIQUAD_COMMIT_60,
+        )
+
+        /**
+         * Conservative fallback for unrecognized VID 0x35D8 devices: read-only status plus
+         * volatile RAM-only 8-band PEQ (no flash commits, no factory reset, no DAC controls).
+         */
+        val SPV_UNKNOWN_SAFE = UsbCapabilities(
+            protocolFamily = UsbProtocolFamily.SPV,
+            supportsHardwareEq = true,
+            supportsFlashSave = false,
+            supportsFactoryReset = false,
+            bandCount = 8,
+            sampleRateLabel = "96 kHz",
+        )
+
+        val SPV_ARIA3_32B = UsbCapabilities(
+            protocolFamily = UsbProtocolFamily.SPV,
+            supportsHardwareEq = true,
+            supportsFlashSave = true,
+            supportsFactoryReset = false,
+            bandCount = 10,
+            sampleRateLabel = "96 kHz",
+            spvPeqWriteMode = SpvUsbProtocol.PeqWriteMode.COMPACT_OMIT_COEFF,
+            spvPacketSize = 32,
+        )
+
+        val SPV_READONLY_HEADSET = UsbCapabilities(
+            protocolFamily = UsbProtocolFamily.SPV,
+            supportsHardwareEq = false,
+            supportsFlashSave = false,
+            supportsFactoryReset = false,
+            bandCount = 0,
+            sampleRateLabel = "USB Audio",
+        )
+
+        val SPV_MD_QT_072 = UsbCapabilities(
+            protocolFamily = UsbProtocolFamily.SPV,
+            supportsPreGain = true,
+            supportsHardwareEq = true,
+            supportsFlashSave = true,
+            supportsFactoryReset = false,
+            bandCount = 8,
+            sampleRateLabel = "96 kHz",
         )
 
         val JIU_DSP = UsbCapabilities(
@@ -255,8 +300,10 @@ object DeviceProfiles {
     const val VID_CONEXANT = 0x0572
 
     const val PID_SPV_VENDOR_EP0 = 0x012F
+    const val PID_ARIA3_32B = 0x0F01
+    const val PID_EDGE2_USB = 0x0127
     val PIDS_JIU = setOf(0x0111, 0x0112, 0x0122)
-    val PIDS_SYNOPSYS_FREEMAN3 = 0x1496..0x149C
+    val PIDS_SYNOPSYS_FREEMAN3 = 0x1495..0x149C
 
     val USB_PRODUCTS: List<UsbAudioProduct> = listOf(
         // ── WalkPlay Scheme 11 (derived from com.ttgk.musicbox) ──
@@ -313,7 +360,14 @@ object DeviceProfiles {
             matchNames = listOf("dawn pro 2", "dawn pro2", "dawnpro2", "dawn pro ii"),
             vendorId = VID_MOONDROP,
             productId = 0x011D,
-            capabilities = UsbCapabilities.SPV_FLAGSHIP_DAC,
+            // Verified on real DAWN PRO 2 FW 1.5 (Issue #3): Amp Mode (Class-AB/H), 5 DAC Filters,
+            // DAC LED, and 8-band 96 kHz PEQ + Auto Pre-Gain work; Preset Gain (0x26), EQ Post-Gain
+            // (0x37/0x38), and Hardware EQ Preset Slots (0x0F) are unsupported on FW 1.5.
+            capabilities = UsbCapabilities.SPV_FLAGSHIP_DAC.copy(
+                gainStyle = UsbGainStyle.NONE,
+                supportsEqPostGain = false,
+                supportsHardwareEqPresets = false,
+            ),
         ),
         UsbAudioProduct(
             keyword = "MOONRIVER 3",
@@ -398,6 +452,30 @@ object DeviceProfiles {
             vendorId = VID_MOONDROP,
             productId = 0x0120,
             capabilities = UsbCapabilities.SPV_DAC_MIC.copy(supportsHardwareEqPresets = false),
+        ),
+        UsbAudioProduct(
+            keyword = "ARIA3",
+            displayModel = "MOONDROP ARIA3",
+            matchNames = listOf("aria3", "aria 3"),
+            vendorId = VID_MOONDROP,
+            productId = PID_ARIA3_32B,
+            capabilities = UsbCapabilities.SPV_ARIA3_32B,
+        ),
+        UsbAudioProduct(
+            keyword = "EDGE 2 USB",
+            displayModel = "MOONDROP EDGE 2",
+            matchNames = listOf("moondrop edge 2", "edge 2"),
+            vendorId = VID_MOONDROP,
+            productId = PID_EDGE2_USB,
+            capabilities = UsbCapabilities.SPV_READONLY_HEADSET,
+        ),
+        UsbAudioProduct(
+            keyword = "MD-QT-072",
+            displayModel = "MOONDROP MD-QT-072",
+            matchNames = listOf("md-qt-072", "mdqt072"),
+            vendorId = VID_MOONDROP,
+            productId = PID_SPV_VENDOR_EP0,
+            capabilities = UsbCapabilities.SPV_MD_QT_072,
         ),
 
         // ── Official Moondrop Comture USB DACs ──
@@ -534,10 +612,11 @@ object DeviceProfiles {
             manufacturerName?.contains("水月雨", ignoreCase = true) == true ||
             productName?.contains("moondrop", ignoreCase = true) == true
 
-        // For shared third-party chipset VIDs (Conexant 0x0572, Savitech 0x2FC6, 0x31B2, WalkPlay 0x3302),
-        // require Moondrop manufacturer/product branding so non-Moondrop USB dongles sharing those
-        // chipset VIDs are never claimed by substring matching and sent vendor HID commands.
-        if (vendorId in KNOWN_USB_VENDORS && normProd.isNotEmpty() && (vendorId == VID_MOONDROP || isMoondropMfg)) {
+        // For shared third-party chipset VIDs (Conexant 0x0572, 0x31B2, WalkPlay 0x3302),
+        // require Moondrop branding. Comture (0x2FC6) DACs often report "Comtrue"/"Savitech"
+        // as manufacturerName with "DAWN PRO" / "Moonriver2 Ti" as productName, so allow
+        // exact named-model matching on VID_COMTURE (unrelated models like DISCDREAM are absent).
+        if (vendorId in KNOWN_USB_VENDORS && normProd.isNotEmpty() && (vendorId == VID_MOONDROP || vendorId == VID_COMTURE || isMoondropMfg)) {
             val bestByName = USB_PRODUCTS
                 .mapNotNull { product ->
                     val bestLen = product.matchNames.maxOfOrNull { alias ->
@@ -588,9 +667,20 @@ object DeviceProfiles {
                     matchNames = emptyList(),
                     vendorId = vendorId,
                     productId = productId,
-                    capabilities = UsbCapabilities.SPV_DAC_MIC,
+                    capabilities = UsbCapabilities.SPV_UNKNOWN_SAFE,
                 )
             }
+        }
+
+        if (vendorId == VID_CHU2_DSP && productId in PIDS_JIU) {
+            return UsbAudioProduct(
+                keyword = "JIU",
+                displayModel = rawTitle ?: "MOONDROP CDSP",
+                matchNames = emptyList(),
+                vendorId = vendorId,
+                productId = productId,
+                capabilities = UsbCapabilities.JIU_DSP,
+            )
         }
 
         if (vendorId == VID_COMTURE && (isMoondropMfg || normProd.contains("dawn") || normProd.contains("moonriver"))) {
@@ -1329,6 +1419,13 @@ object DeviceProfiles {
             ),
         ),
         DeviceProfile(
+            keyword = "BLOCK",
+            displayModel = "MOONDROP Block",
+            supportedAncModes = emptyList(),
+            supportsGain = false,
+            supportsTouchSettings = false,
+        ),
+        DeviceProfile(
             keyword = "U.C.T.S",
             displayModel = "MOONDROP U.C.T.S",
             supportedAncModes = emptyList(),
@@ -1371,6 +1468,8 @@ object DeviceProfiles {
         "moca",
         "sparks",
         "singer",
+        "voyager",
+        "evo 2",
     )
 
     private val EXACT_AMBIGUOUS_BT_NAMES = setOf(
@@ -1400,6 +1499,9 @@ object DeviceProfiles {
         "sparks",
         "singer",
         "singer headphone",
+        "voyager",
+        "evo 2",
+        "evo2",
     )
 
     private val UNAMBIGUOUS_KEYWORDS = listOf(
@@ -1499,6 +1601,22 @@ object DeviceProfiles {
                 }
             }
         }
+    }
+
+    /**
+     * Strict Bluetooth-only Moondrop match for passive BLE nearby discovery.
+     * Matches catalog Bluetooth models (including clear-text BLE names like "Space Travel 2")
+     * or explicit MOONDROP/水月雨 brand names while excluding USB-only DAC products.
+     */
+    fun isMoondropBtDevice(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
+        if (matchProfileList(BT_PROFILES, name) != null) return true
+        val normalized = name.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (normalized.contains("moondrop") || normalized.contains("水月雨")) {
+            val anyMatch = matchProfileList(PROFILES, name)
+            return anyMatch == null || !anyMatch.isUsbDevice
+        }
+        return false
     }
 
     /** Resolves Bluetooth devices strictly against [BT_PROFILES] so short USB DAC names never collide. */

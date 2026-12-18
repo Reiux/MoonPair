@@ -20,6 +20,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +86,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -129,6 +132,9 @@ import com.reiux.moonpair.R
 import com.reiux.moonpair.bluetooth.MoondropDeviceState
 import com.reiux.moonpair.bluetooth.PeEqCodec
 import com.reiux.moonpair.bluetooth.SquiglinkEqParser
+import com.reiux.moonpair.bluetooth.UsbProtocolFamily
+import com.reiux.moonpair.usb.UsbEchoAClient
+import com.reiux.moonpair.usb.UsbNvramVault
 import com.reiux.moonpair.network.MeasuredCurve
 import com.reiux.moonpair.network.TargetCategory
 import com.reiux.moonpair.network.TargetFormFactor
@@ -145,6 +151,7 @@ import com.reiux.moonpair.ui.components.ThemedSecondaryButton
 import com.reiux.moonpair.ui.components.ThemedSectionHeader
 import com.reiux.moonpair.ui.components.ThemedSegmentedOptions
 import com.reiux.moonpair.ui.components.ThemedSpinner
+import com.reiux.moonpair.ui.components.ThemedTextField
 import com.reiux.moonpair.ui.components.hyperOsScrollPhysics
 import com.reiux.moonpair.ui.theme.ApplyDeskModeDialogGravity
 import com.reiux.moonpair.ui.theme.DeskAwareWindowDialog
@@ -201,6 +208,7 @@ private fun readBoundedSafText(context: Context, uri: Uri, maxBytes: Int): Strin
 fun EqScreen(
     state: MoondropDeviceState,
     originalCurve: MeasuredCurve?,
+    targetCurve: MeasuredCurve? = null,
     lastSavedPresetId: String?,
     savedPresets: List<SavedEqPreset>,
     onRefreshEq: () -> Unit,
@@ -219,7 +227,13 @@ fun EqScreen(
     val scope = rememberCoroutineScope()
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
+    val appSettings by AppPreferences.settings.collectAsState()
     var showPreferenceTestSheet by remember { mutableStateOf(false) }
+    var renameSlotTarget by remember { mutableStateOf<Int?>(null) }
+    var renameSlotInput by remember { mutableStateOf("") }
+    var showShareRecipeSheet by remember { mutableStateOf(false) }
+    var showImportRecipeSheet by remember { mutableStateOf(false) }
+    var showCustomFrSheet by remember { mutableStateOf(false) }
 
     val targetHardwareBands = if (state.isUsbDevice) {
         state.usbCapabilities.bandCount.coerceAtLeast(5)
@@ -246,9 +260,18 @@ fun EqScreen(
                 withContext(Dispatchers.Main) {
                     if (parsed != null) {
                         val presetName = parsed.suggestedName ?: appContext.getString(R.string.eq_squiglink_default_name)
+                        AppPreferences.setLastTargetId(appContext, null)
                         onSaveCustomPreset(presetName, parsed.profile)
                         onApplyProfile(parsed.profile)
-                        Toast.makeText(appContext, "$presetName · ${parsed.adaptedNote}", Toast.LENGTH_SHORT).show()
+                        val importNote = when {
+                            parsed.rawBandCount > parsed.profile.bands.size ->
+                                appContext.getString(R.string.studio_status_imported_downsampled, parsed.rawBandCount, parsed.profile.bands.size)
+                            parsed.rawBandCount < parsed.profile.bands.size ->
+                                appContext.getString(R.string.studio_status_imported_partial, parsed.rawBandCount, parsed.profile.bands.size)
+                            else ->
+                                appContext.getString(R.string.studio_status_imported_exact, parsed.rawBandCount)
+                        }
+                        Toast.makeText(appContext, "$presetName · $importNote", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(appContext, appContext.getString(R.string.eq_toast_no_valid_filters), Toast.LENGTH_SHORT).show()
                     }
@@ -307,9 +330,10 @@ fun EqScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         val appContext = context.applicationContext
         val presetsSnapshot = savedPresets
+        val rigsSnapshot = appSettings.iemRigs
         scope.launch(Dispatchers.IO) {
             try {
-                val json = SquiglinkEqParser.exportLibraryJson(presetsSnapshot)
+                val json = SquiglinkEqParser.exportLibraryJson(presetsSnapshot, rigsSnapshot)
                 appContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
                     ?: throw IllegalStateException(appContext.getString(R.string.eq_output_stream_error))
                 withContext(Dispatchers.Main) {
@@ -332,7 +356,11 @@ fun EqScreen(
             try {
                 val content = readBoundedSafText(appContext, uri, 2 * 1024 * 1024)
                 val parsed = content?.let { SquiglinkEqParser.importLibraryJson(it) }.orEmpty()
+                val parsedRigs = content?.let { SquiglinkEqParser.importRigsFromLibraryJson(it) }.orEmpty()
                 withContext(Dispatchers.Main) {
+                    if (parsedRigs.isNotEmpty()) {
+                        AppPreferences.importIemRigs(appContext, parsedRigs)
+                    }
                     if (parsed.isNotEmpty()) {
                         val added = onImportPresets(parsed)
                         Toast.makeText(appContext, appContext.getString(R.string.eq_toast_restored, added), Toast.LENGTH_SHORT).show()
@@ -385,7 +413,6 @@ fun EqScreen(
     val isPureHardwareDac = state.isUsbDevice && !state.usbCapabilities.supportsHardwareEq
     val isHardwareReady = state.isConnected
     val posture = LocalWindowPosture.current
-    val appSettings by AppPreferences.settings.collectAsState()
     val isWideLayout = posture.isTwoPaneContent
     val isHyperOs = style == AppThemeStyle.HYPEROS
     val hasBottomFloatingBar = isHyperOs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && appSettings.hyperOsFloatingNavBar
@@ -394,16 +421,240 @@ fun EqScreen(
     val listBottomPadding = if (hasBottomFloatingBar) 136.dp else 16.dp + navBarBottom
 
     if (showPreferenceTestSheet && !isPureHardwareDac && isHardwareReady) {
+        val preferenceTestContract = remember(
+            state.deviceName,
+            state.isUsbDevice,
+            state.usbCapabilities,
+            state.usbLiveSampleRateHz,
+            state.maxBandCount,
+            state.btEqHasPreamp,
+            state.eqProfile.bands.size,
+        ) {
+            com.reiux.moonpair.bluetooth.DspHardwareContract.fromDeviceState(state)
+        }
         AudioPreferenceTestSheet(
             bandCount = state.eqProfile.bands.size,
+            contract = preferenceTestContract,
             onPreviewProfile = onPreviewProfile,
-            onSaveFinalProfile = { finalProfile ->
+            onSaveFinalProfile = { customName, finalProfile ->
+                val resolvedName = customName.trim().ifBlank { context.getString(R.string.eq_pref_default_name) }
+                AppPreferences.setLastTargetId(context, null)
                 onApplyProfile(finalProfile)
-                onSaveCustomPreset(context.getString(R.string.eq_pref_default_name), finalProfile)
+                onSaveCustomPreset(resolvedName, finalProfile)
             },
             onDismiss = { showPreferenceTestSheet = false },
         )
     }
+
+    renameSlotTarget?.let { slotIdx ->
+        val activeDacKey = remember(state.macAddress, state.deviceName) {
+            UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+        }
+        val renameTitle = stringResource(R.string.eq_usb_slot_rename_title, slotIdx + 1)
+        val saveSlotName = {
+            AppPreferences.setUsbSlotName(context, activeDacKey, slotIdx, renameSlotInput)
+            renameSlotTarget = null
+        }
+        when (style) {
+            AppThemeStyle.HYPEROS -> {
+                DeskAwareWindowDialog(
+                    show = true,
+                    title = renameTitle,
+                    onDismissRequest = { renameSlotTarget = null },
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ThemedTextField(
+                            value = renameSlotInput,
+                            onValueChange = { renameSlotInput = it.take(32) },
+                            singleLine = true,
+                            placeholder = stringResource(R.string.eq_usb_slot_rename_hint),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            MiuixTextButton(
+                                text = stringResource(R.string.action_cancel),
+                                onClick = { renameSlotTarget = null },
+                                colors = MiuixButtonDefaults.textButtonColors(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            MiuixTextButton(
+                                text = stringResource(R.string.action_save),
+                                onClick = saveSlotName,
+                                colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+            AppThemeStyle.EXPRESSIVE -> {
+                AlertDialog(
+                    onDismissRequest = { renameSlotTarget = null },
+                    properties = EdgeToEdgeDialogProperties,
+                    modifier = adaptiveEdgeToEdgeDialogModifier(maxWidth = 460.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    title = {
+                        Text(
+                            text = renameTitle,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    text = {
+                        ApplyDeskModeDialogGravity()
+                        ThemedTextField(
+                            value = renameSlotInput,
+                            onValueChange = { renameSlotInput = it.take(32) },
+                            singleLine = true,
+                            placeholder = stringResource(R.string.eq_usb_slot_rename_hint),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                    dismissButton = {
+                        FilledTonalButton(
+                            onClick = { renameSlotTarget = null },
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = saveSlotName,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_save),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
+                        }
+                    },
+                )
+            }
+            AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> {
+                val isMono = style == AppThemeStyle.MONOLITH
+                Dialog(
+                    onDismissRequest = { renameSlotTarget = null },
+                    properties = EdgeToEdgeDialogProperties,
+                ) {
+                    ApplyDeskModeDialogGravity()
+                    Surface(
+                        shape = RoundedCornerShape(tokens.cardRadius),
+                        color = tokens.cardElevated,
+                        border = BorderStroke(if (isMono) 1.dp else 0.75.dp, tokens.border),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = adaptiveEdgeToEdgeDialogModifier(maxWidth = 460.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Text(
+                                text = if (isMono) renameTitle.uppercase() else renameTitle,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = if (isMono) DotoDisplayFamily else tokens.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = if (isMono) 0.5.sp else (-0.1).sp,
+                                ),
+                                color = tokens.fgPrimary,
+                            )
+                            ThemedDivider()
+                            ThemedTextField(
+                                value = renameSlotInput,
+                                onValueChange = { renameSlotInput = it.take(32) },
+                                singleLine = true,
+                                placeholder = stringResource(R.string.eq_usb_slot_rename_hint),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ThemedSecondaryButton(
+                                    text = stringResource(R.string.action_cancel),
+                                    onClick = { renameSlotTarget = null },
+                                    height = 48.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ThemedPrimaryButton(
+                                    text = stringResource(R.string.action_save),
+                                    onClick = saveSlotName,
+                                    height = 48.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val activeDeviceBindingKey = remember(state.macAddress, state.isUsbDevice, appSettings.activeRigIdByDac) {
+        val baseKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+        val rigId = if (state.isUsbDevice) appSettings.activeRigIdByDac[baseKey] else null
+        if (!rigId.isNullOrBlank()) "RIG:$rigId" else baseKey
+    }
+    val activeCustomFrCurve = remember(activeDeviceBindingKey, appSettings.customFrCurves, state.macAddress, state.isUsbDevice, appSettings.activeRigIdByDac) {
+        val baseKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+        val rigId = if (state.isUsbDevice) appSettings.activeRigIdByDac[baseKey] else null
+        AppPreferences.resolveCustomFrFor(baseKey, rigId)
+    }
+
+    com.reiux.moonpair.ui.components.ShareTuningRecipeSheet(
+        show = showShareRecipeSheet,
+        recipe = if (showShareRecipeSheet) {
+            val activeName = savedPresets.firstOrNull { it.id == lastSavedPresetId }?.name
+                ?: state.deviceName.ifBlank { "MoonPair EQ" }
+            com.reiux.moonpair.bluetooth.TuningRecipeV1(
+                name = activeName,
+                sourceDevice = state.deviceName,
+                measurementRig = activeCustomFrCurve?.rig ?: com.reiux.moonpair.bluetooth.MeasurementRig.UNKNOWN,
+                profile = state.eqProfile,
+            )
+        } else null,
+        onDismiss = { showShareRecipeSheet = false },
+    )
+
+    com.reiux.moonpair.ui.components.ImportTuningRecipeSheet(
+        show = showImportRecipeSheet,
+        initialRecipe = null,
+        state = state,
+        activeCustomFr = activeCustomFrCurve,
+        onPreviewProfile = onPreviewProfile,
+        onSaveAndApply = { name, profile ->
+            AppPreferences.setLastTargetId(context, null)
+            onSaveCustomPreset(name, profile)
+            if (state.isConnected) onApplyProfile(profile)
+        },
+        onDismiss = { showImportRecipeSheet = false },
+    )
+
+    com.reiux.moonpair.ui.components.ImportCustomFrSheet(
+        show = showCustomFrSheet,
+        targetLabel = state.deviceName.ifBlank { stringResource(R.string.app_name) },
+        existingCurve = activeCustomFrCurve,
+        onSaveCurve = { curve ->
+            if (activeDeviceBindingKey.isNotBlank()) {
+                AppPreferences.setCustomFrCurve(context, activeDeviceBindingKey, curve)
+            }
+        },
+        onRemoveCurve = {
+            if (activeDeviceBindingKey.isNotBlank()) {
+                AppPreferences.removeCustomFrCurve(context, activeDeviceBindingKey)
+            }
+        },
+        onDismiss = { showCustomFrSheet = false },
+    )
 
     if (isPureHardwareDac) {
         val noDeviceConnected = stringResource(R.string.eq_no_device_connected)
@@ -773,8 +1024,9 @@ fun EqScreen(
                 AudiophileFrGraph(
                     profile = state.eqProfile,
                     originalCurve = originalCurve,
-                    targetCurve = null,
+                    targetCurve = targetCurve,
                     selectedBand = -1,
+                    sampleRateHz = com.reiux.moonpair.bluetooth.DspHardwareContract.fromDeviceState(state).sampleRateHz,
                     modifier = graphModifier,
                 )
 
@@ -845,6 +1097,33 @@ fun EqScreen(
                     enabled = isPeqReady,
                     onClick = { showPreferenceTestSheet = true },
                 )
+
+                // Feature #5: Symmetrical equal-weight QR Share / Import & Custom FR action row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemedSecondaryButton(
+                        text = stringResource(R.string.recipe_share_btn),
+                        onClick = { showShareRecipeSheet = true },
+                        enabled = state.eqProfile.bands.isNotEmpty(),
+                        height = 38.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemedSecondaryButton(
+                        text = stringResource(R.string.recipe_import_btn),
+                        onClick = { showImportRecipeSheet = true },
+                        height = 38.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemedSecondaryButton(
+                        text = stringResource(R.string.custom_fr_btn),
+                        onClick = { showCustomFrSheet = true },
+                        enabled = state.macAddress.isNotBlank(),
+                        height = 38.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -867,6 +1146,17 @@ fun EqScreen(
                 .ifEmpty { usbDacFallback }
             if (caps.supportsHardwareEq) {
                 item {
+                    val activeDacKey = remember(state.macAddress, state.deviceName) {
+                        UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+                    }
+                    val liveRateLabel = state.usbLiveSampleRateHz?.let { hz ->
+                        if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000f)} kHz"
+                    } ?: caps.sampleRateLabel
+                    val activeSlot = state.currentEqPreset.coerceIn(0, 7)
+                    val activeVaultEntry = appSettings.usbFactoryVault[UsbNvramVault.slotKey(activeDacKey, activeSlot)]
+                    val matchedSaved = remember(state.eqProfile, savedPresets) {
+                        UsbNvramVault.matchSavedPresetByBands(state.eqProfile, savedPresets)
+                    }
                     ThemedCard(
                         contentPadding = PaddingValues(16.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -884,7 +1174,7 @@ fun EqScreen(
                                         color = tokens.fgPrimary,
                                     )
                                     Text(
-                                        text = stringResource(R.string.eq_usb_hw_dsp_sub, caps.bandCount, caps.sampleRateLabel),
+                                        text = stringResource(R.string.eq_usb_hw_dsp_sub, caps.bandCount, liveRateLabel),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = tokens.fgSecondary,
                                     )
@@ -911,8 +1201,26 @@ fun EqScreen(
                                     )
                                 }
                             }
+                            if (matchedSaved != null || activeVaultEntry != null) {
+                                Text(
+                                    text = buildString {
+                                        if (matchedSaved != null) {
+                                            append(stringResource(R.string.eq_usb_slot_matched_preset, matchedSaved.name))
+                                        }
+                                        if (matchedSaved != null && activeVaultEntry != null) append(" · ")
+                                        if (activeVaultEntry != null) {
+                                            append(stringResource(R.string.eq_usb_vault_protected))
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.accent,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             if (caps.supportsHardwareEqPresets && state.eqPresetIds.isNotEmpty()) {
-                                val presetRows = state.eqPresetIds.take(4).chunked(2)
+                                val slotCount = state.usbAvailableSlotCount.coerceIn(4, 8)
+                                val presetRows = state.eqPresetIds.take(slotCount).chunked(2)
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -926,8 +1234,15 @@ fun EqScreen(
                                             ) {
                                                 rowPresets.forEachIndexed { colIdx, presetId ->
                                                     val isSlotSelected = state.currentEqPreset == presetId
+                                                    val customSlotLabel = appSettings.usbSlotNames[UsbNvramVault.slotKey(activeDacKey, presetId)]
                                                     customItem(
                                                         buttonGroupContent = {
+                                                            val displaySlotLabel = customSlotLabel ?: if (caps.protocolFamily == com.reiux.moonpair.bluetooth.UsbProtocolFamily.SYNOPSYS) {
+                                                                if (presetId == 0) stringResource(R.string.eq_synopsys_slot_custom)
+                                                                else stringResource(R.string.eq_synopsys_slot_factory, presetId)
+                                                            } else {
+                                                                stringResource(R.string.eq_hw_slot, presetId + 1)
+                                                            }
                                                             val slotShapes = when {
                                                                 rowPresets.size == 1 -> ToggleButtonDefaults.shapes()
                                                                 colIdx == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -948,7 +1263,7 @@ fun EqScreen(
                                                                     .defaultMinSize(minHeight = 48.dp),
                                                             ) {
                                                                 Text(
-                                                                    text = stringResource(R.string.eq_hw_slot, presetId + 1),
+                                                                    text = displaySlotLabel,
                                                                     style = if (isSlotSelected) {
                                                                         MaterialTheme.typography.labelLargeEmphasized
                                                                     } else {
@@ -979,8 +1294,15 @@ fun EqScreen(
                                             ) {
                                                 rowPresets.forEach { presetId ->
                                                     val isSlotSelected = state.currentEqPreset == presetId
+                                                    val customSlotLabel = appSettings.usbSlotNames[UsbNvramVault.slotKey(activeDacKey, presetId)]
+                                                    val displaySlotLabel = customSlotLabel ?: if (caps.protocolFamily == com.reiux.moonpair.bluetooth.UsbProtocolFamily.SYNOPSYS) {
+                                                        if (presetId == 0) stringResource(R.string.eq_synopsys_slot_custom)
+                                                        else stringResource(R.string.eq_synopsys_slot_factory, presetId)
+                                                    } else {
+                                                        stringResource(R.string.eq_hw_slot, presetId + 1)
+                                                    }
                                                     ThemedPresetTile(
-                                                        label = stringResource(R.string.eq_hw_slot, presetId + 1),
+                                                        label = displaySlotLabel,
                                                         selected = isSlotSelected,
                                                         enabled = isHardwareReady,
                                                         onClick = { onSelectHardwarePreset(presetId) },
@@ -992,6 +1314,39 @@ fun EqScreen(
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            if (state.isConnected && (caps.supportsHardwareEqPresets || activeVaultEntry != null)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (caps.supportsHardwareEqPresets) {
+                                        ThemedSecondaryButton(
+                                            text = stringResource(R.string.eq_usb_slot_rename),
+                                            onClick = {
+                                                renameSlotTarget = activeSlot
+                                                renameSlotInput = appSettings.usbSlotNames[UsbNvramVault.slotKey(activeDacKey, activeSlot)].orEmpty()
+                                            },
+                                            height = 36.dp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (activeVaultEntry != null) {
+                                        ThemedSecondaryButton(
+                                            text = stringResource(R.string.eq_usb_restore_factory),
+                                            onClick = {
+                                                UsbEchoAClient.restoreFactorySlot(activeSlot)
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.eq_usb_restore_factory_toast, activeSlot + 1),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            },
+                                            height = 36.dp,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                 }
                             }
@@ -1121,136 +1476,100 @@ fun EqScreen(
         // Cross-Device PEQ Library with Squiglink .txt Import & JSON Backup/Restore
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemedSectionHeader(
-                    title = stringResource(R.string.eq_saved_presets),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if (style == AppThemeStyle.EXPRESSIVE) {
-                    val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    val libBtnPadding = PaddingValues(
-                        horizontal = if (posture.isCompactWidth) 6.dp else 10.dp,
-                        vertical = 8.dp,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    ThemedSectionHeader(
+                        title = stringResource(R.string.eq_saved_presets),
+                        modifier = Modifier.weight(1f),
                     )
-                    ButtonGroup(
-                        overflowIndicator = {},
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    ) {
-                        customItem(
-                            buttonGroupContent = {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                FilledTonalButton(
-                                    onClick = launchImportTxt,
-                                    shapes = ButtonDefaults.shapes(
-                                        shape = leadingShapes.shape,
-                                        pressedShape = leadingShapes.pressedShape,
-                                    ),
-                                    interactionSource = interactionSource,
-                                    contentPadding = libBtnPadding,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .animateWidth(interactionSource)
-                                        .defaultMinSize(minHeight = 48.dp),
+                    var libraryMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        when (style) {
+                            AppThemeStyle.EXPRESSIVE -> {
+                                IconButton(
+                                    onClick = { libraryMenuOpen = true },
+                                    shapes = IconButtonDefaults.shapes(),
                                 ) {
-                                    Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(if (posture.isCompactWidth) 3.dp else 5.dp))
-                                    Text(
-                                        text = stringResource(R.string.eq_import_txt),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.cd_library_more),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            },
-                            menuContent = {},
-                        )
-                        customItem(
-                            buttonGroupContent = {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                FilledTonalButton(
-                                    onClick = launchBackupLibrary,
-                                    enabled = savedPresets.isNotEmpty(),
-                                    shapes = ButtonDefaults.shapes(
-                                        shape = middleShapes.shape,
-                                        pressedShape = middleShapes.pressedShape,
-                                    ),
-                                    interactionSource = interactionSource,
-                                    contentPadding = libBtnPadding,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .animateWidth(interactionSource)
-                                        .defaultMinSize(minHeight = 48.dp),
+                            }
+                            AppThemeStyle.HYPEROS -> {
+                                MiuixIconButton(
+                                    onClick = { libraryMenuOpen = true },
                                 ) {
-                                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(if (posture.isCompactWidth) 3.dp else 5.dp))
-                                    Text(
-                                        text = stringResource(R.string.eq_backup),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.cd_library_more),
+                                        tint = tokens.fgSecondary,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
+                            }
+                            else -> {
+                                EqThemedIconButton(
+                                    icon = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.cd_library_more),
+                                    tint = tokens.fgSecondary,
+                                    size = 44.dp,
+                                    onClick = { libraryMenuOpen = true },
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = libraryMenuOpen,
+                            onDismissRequest = { libraryMenuOpen = false },
+                            containerColor = if (style == AppThemeStyle.EXPRESSIVE) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                tokens.cardElevated
                             },
-                            menuContent = {},
-                        )
-                        customItem(
-                            buttonGroupContent = {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                FilledTonalButton(
-                                    onClick = launchRestoreLibrary,
-                                    shapes = ButtonDefaults.shapes(
-                                        shape = trailingShapes.shape,
-                                        pressedShape = trailingShapes.pressedShape,
-                                    ),
-                                    interactionSource = interactionSource,
-                                    contentPadding = libBtnPadding,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .animateWidth(interactionSource)
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(if (posture.isCompactWidth) 3.dp else 5.dp))
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.eq_import_txt), color = tokens.fgPrimary) },
+                                leadingIcon = { Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = tokens.fgSecondary) },
+                                onClick = {
+                                    libraryMenuOpen = false
+                                    launchImportTxt()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
                                     Text(
-                                        text = stringResource(R.string.eq_restore),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                                        stringResource(R.string.eq_backup),
+                                        color = if (savedPresets.isNotEmpty()) tokens.fgPrimary else tokens.fgMuted,
                                     )
-                                }
-                            },
-                            menuContent = {},
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CompactLibraryActionButton(
-                            label = stringResource(R.string.eq_import_txt),
-                            icon = Icons.Rounded.FileOpen,
-                            onClick = launchImportTxt,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactLibraryActionButton(
-                            label = stringResource(R.string.eq_backup),
-                            icon = Icons.Rounded.Upload,
-                            enabled = savedPresets.isNotEmpty(),
-                            onClick = launchBackupLibrary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactLibraryActionButton(
-                            label = stringResource(R.string.eq_restore),
-                            icon = Icons.Rounded.Download,
-                            onClick = launchRestoreLibrary,
-                            modifier = Modifier.weight(1f),
-                        )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Upload,
+                                        contentDescription = null,
+                                        tint = if (savedPresets.isNotEmpty()) tokens.fgSecondary else tokens.fgMuted,
+                                    )
+                                },
+                                enabled = savedPresets.isNotEmpty(),
+                                onClick = {
+                                    libraryMenuOpen = false
+                                    launchBackupLibrary()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.eq_restore), color = tokens.fgPrimary) },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, tint = tokens.fgSecondary) },
+                                onClick = {
+                                    libraryMenuOpen = false
+                                    launchRestoreLibrary()
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1314,7 +1633,9 @@ fun EqScreen(
                         Surface(
                             shape = cardShape,
                             color = cardBg,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1380,11 +1701,10 @@ fun EqScreen(
                                         IconButton(
                                             onClick = { menuExpanded = true },
                                             shapes = IconButtonDefaults.shapes(),
-                                            modifier = Modifier.size(38.dp),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MoreVert,
-                                                contentDescription = null,
+                                                contentDescription = stringResource(R.string.cd_preset_actions),
                                                 tint = secondaryTextColor,
                                             )
                                         }
@@ -1553,12 +1873,10 @@ fun EqScreen(
                                 if (isHyperOs) {
                                     MiuixIconButton(
                                         onClick = { menuExpanded = true },
-                                        minWidth = 36.dp,
-                                        minHeight = 36.dp,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = null,
+                                            contentDescription = stringResource(R.string.cd_preset_actions),
                                             tint = iconTint,
                                             modifier = Modifier.size(19.dp),
                                         )
@@ -1566,15 +1884,16 @@ fun EqScreen(
                                 } else {
                                     EqThemedIconButton(
                                         icon = Icons.Rounded.MoreVert,
-                                        contentDescription = "",
+                                        contentDescription = stringResource(R.string.cd_preset_actions),
                                         tint = iconTint,
-                                        size = 34.dp,
+                                        size = 44.dp,
                                         onClick = { menuExpanded = true },
                                     )
                                 }
                                 DropdownMenu(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
+                                    containerColor = tokens.cardElevated,
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.eq_export_txt)) },
@@ -1696,11 +2015,14 @@ fun EqScreen(
                             color = if (isSelected) tokens.accent else tokens.border,
                         )
                     }
+                    val presetCardShape = RoundedCornerShape(tokens.cardRadius)
                     Surface(
-                        shape = RoundedCornerShape(tokens.cardRadius),
+                        shape = presetCardShape,
                         color = cardBg,
                         border = cardBorder,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(presetCardShape),
                     ) {
                         presetRowContent()
                     }
@@ -1936,13 +2258,15 @@ private fun StudioEntryBannerCard(
             val badgeShape = if (isPrimary) MaterialShapes.SoftBurst.toShape()
             else MaterialShapes.Flower.toShape()
 
+            val expressiveBannerShape = MaterialTheme.shapes.extraLarge
             Surface(
                 onClick = onClick,
                 enabled = enabled,
-                shape = MaterialTheme.shapes.extraLarge,
+                shape = expressiveBannerShape,
                 color = container,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(expressiveBannerShape)
                     .alpha(cardAlpha),
             ) {
                 Row(
@@ -2050,6 +2374,7 @@ private fun StudioEntryBannerCard(
                 border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(shape)
                     .alpha(cardAlpha),
             ) {
                 Box(
@@ -2141,6 +2466,7 @@ private fun StudioEntryBannerCard(
                 border = cardBorder,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(shape)
                     .alpha(cardAlpha),
             ) {
                 Row(
@@ -2211,14 +2537,16 @@ private fun EqThemedIconButton(
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
     val isMonolith = style == AppThemeStyle.MONOLITH
+    val iconBtnShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp),
+        shape = iconBtnShape,
         color = if (isMonolith) tokens.card else tokens.track,
         border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
         modifier = modifier
-            .size(size)
+            .size(maxOf(size, 40.dp))
+            .clip(iconBtnShape)
             .alpha(if (enabled) 1f else 0.48f),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -2302,7 +2630,8 @@ private fun CompactLibraryActionButton(
             else -> BorderStroke(0.5.dp, tokens.border)
         },
         modifier = modifier
-            .height(38.dp)
+            .heightIn(min = 44.dp)
+            .clip(shape)
             .alpha(if (enabled) 1f else 0.5f),
     ) {
         Row(
@@ -2363,7 +2692,9 @@ private fun ThemedPresetTile(
             )
             AppThemeStyle.EXPRESSIVE -> null
         },
-        modifier = modifier.alpha(if (enabled) 1f else 0.48f),
+        modifier = modifier
+            .clip(shape)
+            .alpha(if (enabled) 1f else 0.48f),
     ) {
         Box(
             modifier = Modifier
@@ -3799,8 +4130,12 @@ internal fun TargetResponseLibrarySheet(
                 shape = MaterialTheme.shapes.extraLarge,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentWindowInsets = { adaptiveSheetWindowInsets(640) },
+                dragHandle = null,
             ) {
-                sheetBody()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+                    sheetBody()
+                }
             }
         } else {
             ModalBottomSheet(
@@ -3811,17 +4146,12 @@ internal fun TargetResponseLibrarySheet(
                 shape = RoundedCornerShape(topStart = tokens.cardRadius, topEnd = tokens.cardRadius),
                 containerColor = tokens.cardElevated,
                 contentWindowInsets = { adaptiveSheetWindowInsets(640) },
-                dragHandle = {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 10.dp, bottom = 6.dp)
-                            .width(34.dp)
-                            .height(2.dp)
-                            .background(tokens.border, RoundedCornerShape(1.dp)),
-                    )
-                },
+                dragHandle = null,
             ) {
-                sheetBody()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+                    sheetBody()
+                }
             }
         }
     }
@@ -4042,7 +4372,9 @@ private fun TargetFilterPickerDialog(
                     shape = rowShape,
                     color = rowBg,
                     border = rowBorder,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape),
                 ) {
                     Row(
                         modifier = Modifier
@@ -4251,7 +4583,7 @@ private fun TargetFilterPickerDialog(
                     ThemedSecondaryButton(
                         text = stringResource(R.string.action_close),
                         onClick = onDismiss,
-                        height = 42.dp,
+                        height = 48.dp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

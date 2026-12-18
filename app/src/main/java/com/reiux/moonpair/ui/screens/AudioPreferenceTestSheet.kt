@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +63,8 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.WavyProgressIndicatorDefaults
@@ -71,6 +73,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,11 +97,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reiux.moonpair.R
+import com.reiux.moonpair.bluetooth.BlindPhoropterEngine
+import com.reiux.moonpair.bluetooth.DspHardwareContract
 import com.reiux.moonpair.bluetooth.PeEqCodec
 import com.reiux.moonpair.prefs.AppThemeStyle
 import com.reiux.moonpair.ui.components.ExpressiveFilledShape
 import com.reiux.moonpair.ui.components.ThemedPrimaryButton
 import com.reiux.moonpair.ui.components.ThemedSecondaryButton
+import com.reiux.moonpair.ui.components.ThemedTextField
 import com.reiux.moonpair.ui.components.hyperOsScrollPhysics
 import com.reiux.moonpair.ui.theme.DotoDisplayFamily
 import com.reiux.moonpair.ui.theme.JetBrainsMonoFamily
@@ -113,72 +119,18 @@ import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults as MiuixProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.extra.WindowBottomSheet
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-
-private data class BlindStageOption(
-    val label: String,
-    val bandIndex: Int,
-    val freq: Int,
-    val gainDb: Float,
-    val q: Float,
-    val secondBandIndex: Int? = null,
-    val secondFreq: Int = 180,
-    val secondGainDb: Float = 0f,
-    val secondQ: Float = 1.0f,
-)
-
-private val STAGE_1_BASS = listOf(
-    BlindStageOption("EQ1", 0, 55, 0.0f, 0.8f, 1, 180, 0.0f, 1.0f),
-    BlindStageOption("EQ2", 0, 55, 2.5f, 0.8f, 1, 180, 1.0f, 1.0f),
-    BlindStageOption("EQ3", 0, 55, 4.5f, 0.75f, 1, 180, 2.0f, 0.9f),
-    BlindStageOption("EQ4", 0, 55, -2.0f, 0.8f, 1, 180, -1.0f, 1.0f),
-)
-
-private val STAGE_2_MIDS = listOf(
-    BlindStageOption("EQ5", 2, 1000, 0.0f, 1.1f),
-    BlindStageOption("EQ6", 2, 1200, 2.5f, 1.2f),
-    BlindStageOption("EQ7", 2, 800, -2.0f, 1.0f),
-    BlindStageOption("EQ8", 2, 2200, 2.0f, 1.4f),
-)
-
-private val STAGE_3_TREBLE = listOf(
-    BlindStageOption("EQ9", 3, 4000, 0.0f, 1.2f, 4, 10000, 0.0f, 0.9f),
-    BlindStageOption("EQ10", 3, 4000, 2.0f, 1.3f, 4, 10000, 2.5f, 0.9f),
-    BlindStageOption("EQ11", 3, 4000, -1.5f, 1.1f, 4, 10000, -2.0f, 0.9f),
-    BlindStageOption("EQ12", 3, 5500, 3.0f, 1.5f, 4, 11000, 3.5f, 0.85f),
-)
-
-private fun buildPreferenceProfile(
-    bassChoice: Int,
-    midChoice: Int?,
-    trebleChoice: Int?,
-    bandCount: Int,
-): PeEqCodec.Profile {
-    val bands = PeEqCodec.defaultPreviewProfile(bandCount.coerceAtLeast(5)).bands.toMutableList()
-    val bOpt = STAGE_1_BASS[bassChoice.coerceIn(0, 3)]
-    bands[0] = PeEqCodec.Band(bOpt.freq, bOpt.gainDb, bOpt.q)
-    bands[1] = PeEqCodec.Band(bOpt.secondFreq, bOpt.secondGainDb, bOpt.secondQ)
-
-    if (midChoice != null) {
-        val mOpt = STAGE_2_MIDS[midChoice.coerceIn(0, 3)]
-        bands[2] = PeEqCodec.Band(mOpt.freq, mOpt.gainDb, mOpt.q)
-    }
-    if (trebleChoice != null) {
-        val tOpt = STAGE_3_TREBLE[trebleChoice.coerceIn(0, 3)]
-        bands[3] = PeEqCodec.Band(tOpt.freq, tOpt.gainDb, tOpt.q)
-        bands[4] = PeEqCodec.Band(tOpt.secondFreq, tOpt.secondGainDb, tOpt.secondQ)
-    }
-    return PeEqCodec.Profile(0f, bands).withAutoPreamp()
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AudioPreferenceTestSheet(
     bandCount: Int,
+    contract: DspHardwareContract = DspHardwareContract.defaultBt(bandCount = bandCount.coerceAtLeast(5)),
     onPreviewProfile: (PeEqCodec.Profile) -> Unit,
-    onSaveFinalProfile: (PeEqCodec.Profile) -> Unit,
+    onSaveFinalProfile: (String, PeEqCodec.Profile) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val style = MoondropDesign.style
@@ -196,10 +148,14 @@ fun AudioPreferenceTestSheet(
     val useCompactSheet = isCompactH || (posture.isTabletopPosture && deskContentHeight < 300.dp)
     val useGridOptions = useCompactSheet || posture.isTabletopPosture || isWide
 
-    var step by remember { mutableIntStateOf(1) } // 1..5
-    var bassPick by remember { mutableIntStateOf(0) }
-    var midPick by remember { mutableIntStateOf(0) }
-    var treblePick by remember { mutableIntStateOf(0) }
+    // Adaptive 6-round loudness-matched binary A/B phoropter:
+    // step 1 = intro, steps 2..7 = 6 blind A/B rounds, step 8 = summary & custom name save
+    val totalSteps = BlindPhoropterEngine.TOTAL_ROUNDS + 2
+    var step by remember { mutableIntStateOf(1) }
+    var session by remember { mutableStateOf(BlindPhoropterEngine.newSession(contract)) }
+    var activeAuditionOption by remember { mutableIntStateOf(0) } // 0 = Option 1, 1 = Option 2
+    val defaultPresetName = stringResource(R.string.eq_pref_default_name)
+    var customPresetName by remember { mutableStateOf(defaultPresetName) }
 
     val sheetHeader: @Composable () -> Unit = {
         if (style != AppThemeStyle.HYPEROS) {
@@ -237,12 +193,13 @@ fun AudioPreferenceTestSheet(
                     }
                 } else {
                     val isMonolith = style == AppThemeStyle.MONOLITH
+                    val closeShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
                     Surface(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp),
+                        shape = closeShape,
                         color = tokens.track,
                         border = BorderStroke(if (isMonolith) 1.dp else 0.75.dp, tokens.border),
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(36.dp).clip(closeShape),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -271,7 +228,7 @@ fun AudioPreferenceTestSheet(
             verticalArrangement = Arrangement.spacedBy(stepSpacing),
         ) {
             Text(
-                text = stringResource(R.string.pref_test_step1_body),
+                text = stringResource(R.string.pref_phoropter_intro),
                 style = if (style == AppThemeStyle.MONOLITH) {
                     MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily)
                 } else {
@@ -299,12 +256,16 @@ fun AudioPreferenceTestSheet(
     }
 
     val step1Actions: @Composable () -> Unit = {
+        val startFirstRound = {
+            val fresh = BlindPhoropterEngine.newSession(contract)
+            session = fresh
+            activeAuditionOption = 0
+            step = 2
+            onPreviewProfile(fresh.activeRoundPair().option1Profile)
+        }
         if (style == AppThemeStyle.EXPRESSIVE) {
             Button(
-                onClick = {
-                    step = 2
-                    onPreviewProfile(buildPreferenceProfile(bassPick, null, null, bandCount))
-                },
+                onClick = startFirstRound,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -319,10 +280,7 @@ fun AudioPreferenceTestSheet(
         } else {
             ThemedPrimaryButton(
                 text = stringResource(R.string.pref_test_next_step),
-                onClick = {
-                    step = 2
-                    onPreviewProfile(buildPreferenceProfile(bassPick, null, null, bandCount))
-                },
+                onClick = startFirstRound,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 360.dp),
@@ -330,26 +288,46 @@ fun AudioPreferenceTestSheet(
         }
     }
 
-    val stepCompareBody: @Composable (Int) -> Unit = { activeStep ->
-        val options = when (activeStep) {
-            2 -> STAGE_1_BASS
-            3 -> STAGE_2_MIDS
-            else -> STAGE_3_TREBLE
+    val stepCompareBody: @Composable (Int) -> Unit = { _ ->
+        val pair = remember(session) { session.activeRoundPair() }
+        val axisLabel = when (pair.axisKey) {
+            "sub_bass" -> stringResource(R.string.pref_phoropter_axis_sub_bass)
+            "warmth" -> stringResource(R.string.pref_phoropter_axis_warmth)
+            "vocals" -> stringResource(R.string.pref_phoropter_axis_vocals)
+            else -> stringResource(R.string.pref_phoropter_axis_treble)
         }
-        val selectedIdx = when (activeStep) {
-            2 -> bassPick
-            3 -> midPick
-            else -> treblePick
-        }
+        val optLabels = listOf(
+            stringResource(R.string.pref_phoropter_opt_1),
+            stringResource(R.string.pref_phoropter_opt_2),
+        )
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else 12.dp),
         ) {
             Text(
-                text = stringResource(R.string.pref_test_compare_body),
+                text = stringResource(
+                    R.string.pref_phoropter_round_sub,
+                    pair.roundIndex + 1,
+                    BlindPhoropterEngine.TOTAL_ROUNDS,
+                    axisLabel,
+                ),
                 style = if (style == AppThemeStyle.MONOLITH) {
-                    MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily)
+                    MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                },
+                color = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.primary else tokens.accent,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.pref_phoropter_pick_hint),
+                style = if (style == AppThemeStyle.MONOLITH) {
+                    MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily)
                 } else {
                     MaterialTheme.typography.bodyMedium
                 },
@@ -358,56 +336,52 @@ fun AudioPreferenceTestSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            val renderOptionCard: @Composable (Int, BlindStageOption, Modifier) -> Unit = { idx, opt, cardMod ->
-                val isSelected = idx == selectedIdx
-                val onSelectOption = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    when (activeStep) {
-                        2 -> {
-                            bassPick = idx
-                            onPreviewProfile(buildPreferenceProfile(bassPick, null, null, bandCount))
-                        }
-                        3 -> {
-                            midPick = idx
-                            onPreviewProfile(buildPreferenceProfile(bassPick, midPick, null, bandCount))
-                        }
-                        4 -> {
-                            treblePick = idx
-                            onPreviewProfile(buildPreferenceProfile(bassPick, midPick, treblePick, bandCount))
-                        }
-                    }
-                }
-
-                PreferenceOptionCard(
-                    idx = idx,
-                    label = opt.label,
-                    isSelected = isSelected,
-                    isWide = useGridOptions,
-                    onClick = onSelectOption,
-                    modifier = cardMod,
-                )
-            }
-
-            if (useGridOptions) {
-                options.withIndex().chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else 10.dp),
-                    ) {
-                        pair.forEach { (idx, opt) ->
-                            renderOptionCard(idx, opt, Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                options.forEachIndexed { idx, opt ->
-                    renderOptionCard(idx, opt, Modifier.fillMaxWidth())
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else 12.dp),
+            ) {
+                optLabels.forEachIndexed { idx, label ->
+                    PreferenceOptionCard(
+                        idx = idx,
+                        label = label,
+                        isSelected = activeAuditionOption == idx,
+                        isWide = true,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeAuditionOption = idx
+                            onPreviewProfile(if (idx == 0) pair.option1Profile else pair.option2Profile)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
     }
 
     val stepCompareActions: @Composable () -> Unit = {
+        val onPrev = {
+            if (session.currentRound == 0) {
+                step = 1
+            } else {
+                val prev = session.stepBack()
+                session = prev
+                activeAuditionOption = 0
+                step = prev.currentRound + 2
+                onPreviewProfile(prev.activeRoundPair().option1Profile)
+            }
+        }
+        val onNext = {
+            val nextSession = session.pickOption(activeAuditionOption)
+            session = nextSession
+            activeAuditionOption = 0
+            if (nextSession.isComplete) {
+                step = totalSteps
+                onPreviewProfile(nextSession.buildFinalProfile())
+            } else {
+                step = nextSession.currentRound + 2
+                onPreviewProfile(nextSession.activeRoundPair().option1Profile)
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -415,27 +389,20 @@ fun AudioPreferenceTestSheet(
         ) {
             if (style == AppThemeStyle.EXPRESSIVE) {
                 FilledTonalButton(
-                    onClick = { step -= 1 },
+                    onClick = onPrev,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (useCompactSheet) 44.dp else 48.dp),
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.pref_test_prev_step))
                 }
                 Button(
-                    onClick = {
-                        step += 1
-                        when (step) {
-                            3 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, null, bandCount))
-                            4 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, treblePick, bandCount))
-                            5 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, treblePick, bandCount))
-                        }
-                    },
+                    onClick = onNext,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (useCompactSheet) 46.dp else 52.dp),
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.pref_test_next_step),
@@ -445,19 +412,12 @@ fun AudioPreferenceTestSheet(
             } else {
                 ThemedSecondaryButton(
                     text = stringResource(R.string.pref_test_prev_step),
-                    onClick = { step -= 1 },
+                    onClick = onPrev,
                     modifier = Modifier.weight(1f),
                 )
                 ThemedPrimaryButton(
                     text = stringResource(R.string.pref_test_next_step),
-                    onClick = {
-                        step += 1
-                        when (step) {
-                            3 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, null, bandCount))
-                            4 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, treblePick, bandCount))
-                            5 -> onPreviewProfile(buildPreferenceProfile(bassPick, midPick, treblePick, bandCount))
-                        }
-                    },
+                    onClick = onNext,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -470,32 +430,72 @@ fun AudioPreferenceTestSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(stepSpacing),
         ) {
+            val v = session.vector
+            val summaryText = listOf(
+                when {
+                    v.subBassDb >= 2.5f -> stringResource(R.string.pref_summary_bass_full)
+                    v.subBassDb <= -1.0f -> stringResource(R.string.pref_summary_bass_lean)
+                    else -> stringResource(R.string.pref_summary_bass_balanced)
+                },
+                when {
+                    v.vocalDb >= 1.0f -> stringResource(R.string.pref_summary_mids_forward)
+                    v.vocalDb <= -0.8f -> stringResource(R.string.pref_summary_mids_relaxed)
+                    else -> stringResource(R.string.pref_summary_mids_neutral)
+                },
+                when {
+                    v.trebleDb >= 1.5f -> stringResource(R.string.pref_summary_treble_airy)
+                    v.trebleDb <= -1.0f -> stringResource(R.string.pref_summary_treble_smooth)
+                    else -> stringResource(R.string.pref_summary_treble_balanced)
+                },
+            ).joinToString(" · ")
+            Text(
+                text = summaryText,
+                style = if (style == AppThemeStyle.MONOLITH) {
+                    MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                },
+                color = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.primary else tokens.accent,
+                textAlign = TextAlign.Center,
+            )
+
             Text(
                 text = stringResource(R.string.pref_test_done_body),
                 style = if (style == AppThemeStyle.MONOLITH) {
-                    MaterialTheme.typography.bodyLarge.copy(fontFamily = JetBrainsMonoFamily)
+                    MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily)
                 } else {
-                    MaterialTheme.typography.bodyLarge
+                    MaterialTheme.typography.bodyMedium
                 },
                 color = if (style == AppThemeStyle.EXPRESSIVE) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgSecondary,
                 textAlign = TextAlign.Center,
             )
 
-            PreferenceTestHeroEmblem(
-                icon = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.cd_completed),
-                size = when {
-                    useCompactSheet -> 68.dp
-                    posture.isTabletopPosture -> 112.dp
-                    else -> 116.dp
-                },
-                iconSize = if (useCompactSheet) 30.dp else 48.dp,
+            ThemedTextField(
+                value = customPresetName,
+                onValueChange = { customPresetName = it.take(48) },
+                label = stringResource(R.string.pref_phoropter_name_label),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp),
             )
         }
     }
 
     val step5Actions: @Composable () -> Unit = {
-        val finalProfile = buildPreferenceProfile(bassPick, midPick, treblePick, bandCount)
+        val finalProfile = session.buildFinalProfile()
+        val onRetry = {
+            session = BlindPhoropterEngine.newSession(contract)
+            activeAuditionOption = 0
+            step = 1
+        }
+        val onSave = {
+            onSaveFinalProfile(customPresetName, finalProfile)
+            onDismiss()
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -505,28 +505,20 @@ fun AudioPreferenceTestSheet(
         ) {
             if (style == AppThemeStyle.EXPRESSIVE) {
                 FilledTonalButton(
-                    onClick = {
-                        bassPick = 0
-                        midPick = 0
-                        treblePick = 0
-                        step = 1
-                    },
+                    onClick = onRetry,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (useCompactSheet) 44.dp else 48.dp),
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.action_retry))
                 }
                 Button(
-                    onClick = {
-                        onSaveFinalProfile(finalProfile)
-                        onDismiss()
-                    },
+                    onClick = onSave,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (useCompactSheet) 46.dp else 52.dp),
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.action_save),
@@ -536,20 +528,12 @@ fun AudioPreferenceTestSheet(
             } else {
                 ThemedSecondaryButton(
                     text = stringResource(R.string.action_retry),
-                    onClick = {
-                        bassPick = 0
-                        midPick = 0
-                        treblePick = 0
-                        step = 1
-                    },
+                    onClick = onRetry,
                     modifier = Modifier.weight(1f),
                 )
                 ThemedPrimaryButton(
                     text = stringResource(R.string.action_save),
-                    onClick = {
-                        onSaveFinalProfile(finalProfile)
-                        onDismiss()
-                    },
+                    onClick = onSave,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -586,7 +570,7 @@ fun AudioPreferenceTestSheet(
                     verticalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else 14.dp),
                 ) {
                     sheetHeader()
-                    StepProgressBar(currentStep = step, totalSteps = 5)
+                    StepProgressBar(currentStep = step, totalSteps = totalSteps)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -603,14 +587,14 @@ fun AudioPreferenceTestSheet(
                         ) { activeStep ->
                             when (activeStep) {
                                 1 -> step1Body()
-                                2, 3, 4 -> stepCompareBody(activeStep)
+                                in 2 until totalSteps -> stepCompareBody(activeStep)
                                 else -> step5Body()
                             }
                         }
                     }
                     when (step) {
                         1 -> step1Actions()
-                        2, 3, 4 -> stepCompareActions()
+                        in 2 until totalSteps -> stepCompareActions()
                         else -> step5Actions()
                     }
                 }
@@ -619,7 +603,8 @@ fun AudioPreferenceTestSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = deskContentHeight),
+                    .heightIn(max = deskContentHeight)
+                    .imePadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Column(
@@ -637,7 +622,7 @@ fun AudioPreferenceTestSheet(
                     verticalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else if (isWide) 10.dp else 18.dp),
                 ) {
                     sheetHeader()
-                    StepProgressBar(currentStep = step, totalSteps = 5)
+                    StepProgressBar(currentStep = step, totalSteps = totalSteps)
                     AnimatedContent(
                         targetState = step,
                         transitionSpec = stepTransitionSpec,
@@ -654,7 +639,7 @@ fun AudioPreferenceTestSheet(
                                     step1Actions()
                                 }
                             }
-                            2, 3, 4 -> {
+                            in 2 until totalSteps -> {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(if (useCompactSheet) 8.dp else 12.dp),
@@ -724,25 +709,14 @@ fun AudioPreferenceTestSheet(
             shape = sheetShape,
             containerColor = sheetContainer,
             contentWindowInsets = { adaptiveSheetWindowInsets(600) },
-            dragHandle = if (isWide || isCompactH) null else {
-                {
-                    if (style == AppThemeStyle.EXPRESSIVE) {
-                        BottomSheetDefaults.DragHandle(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 10.dp, bottom = 6.dp)
-                                .width(34.dp)
-                                .height(2.dp)
-                                .background(tokens.border, RoundedCornerShape(1.dp)),
-                        )
-                    }
-                }
-            },
+            dragHandle = null,
         ) {
-            sheetContent()
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (!(isWide || isCompactH)) {
+                    com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+                }
+                sheetContent()
+            }
         }
     }
 }
@@ -829,15 +803,21 @@ private fun PreferenceTestHeroEmblem(
         }
 
         AppThemeStyle.STUDIO -> {
-            val pulse by rememberInfiniteTransition(label = "studioSonar").animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 2800, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "studioSonarPhase",
-            )
+            val reducedMotion = LocalReducedMotion.current
+            val pulse = if (reducedMotion) {
+                0.35f
+            } else {
+                val animated by rememberInfiniteTransition(label = "studioSonar").animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 2800, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "studioSonarPhase",
+                )
+                animated
+            }
             val accent = tokens.accent
             val eqStart = tokens.eqCurveStart
             val eqEnd = tokens.eqCurveEnd
@@ -887,15 +867,21 @@ private fun PreferenceTestHeroEmblem(
         }
 
         AppThemeStyle.MONOLITH -> {
-            val spin by rememberInfiniteTransition(label = "monolithRings").animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 24000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "monolithRingsAngle",
-            )
+            val reducedMotion = LocalReducedMotion.current
+            val spin = if (reducedMotion) {
+                0f
+            } else {
+                val animated by rememberInfiniteTransition(label = "monolithRings").animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 24000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "monolithRingsAngle",
+                )
+                animated
+            }
             val ringBorder = tokens.border
             val ringMuted = tokens.fgMuted
             val crimson = tokens.accent
@@ -1028,10 +1014,11 @@ private fun PreferenceOptionCard(
             } else {
                 0f
             }
+            val optShape = MaterialTheme.shapes.large
             Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = optShape,
                 color = cardBg,
-                modifier = modifier.clickable(onClick = onClick),
+                modifier = modifier.clip(optShape).clickable(onClick = onClick),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isWide) 10.dp else 12.dp),
@@ -1156,14 +1143,15 @@ private fun PreferenceOptionCard(
                 animationSpec = motionScheme.fastSpatialSpec(),
                 label = "studioOptScale_$idx",
             )
+            val studioOptShape = RoundedCornerShape(tokens.cardRadius)
             Surface(
-                shape = RoundedCornerShape(tokens.cardRadius),
+                shape = studioOptShape,
                 color = if (isSelected) tokens.accentFill else tokens.card,
                 border = BorderStroke(
                     width = if (isSelected) 1.5.dp else 0.5.dp,
                     color = if (isSelected) tokens.accent else tokens.border,
                 ),
-                modifier = modifier.clickable(onClick = onClick),
+                modifier = modifier.clip(studioOptShape).clickable(onClick = onClick),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isWide) 10.dp else 12.dp),
@@ -1219,14 +1207,15 @@ private fun PreferenceOptionCard(
         }
 
         AppThemeStyle.MONOLITH -> {
+            val monoOptShape = RoundedCornerShape(tokens.innerRadius)
             Surface(
-                shape = RoundedCornerShape(tokens.innerRadius),
+                shape = monoOptShape,
                 color = if (isSelected) tokens.cardElevated else tokens.card,
                 border = BorderStroke(
                     width = if (isSelected) 1.5.dp else 1.dp,
                     color = if (isSelected) tokens.accent else tokens.border,
                 ),
-                modifier = modifier.clickable(onClick = onClick),
+                modifier = modifier.clip(monoOptShape).clickable(onClick = onClick),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isWide) 10.dp else 12.dp),

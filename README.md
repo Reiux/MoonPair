@@ -4,56 +4,18 @@
 
 # MoonPair
 
-**An open-source Android companion app for Moondrop Bluetooth audio & USB-C DAC / DSP hardware.**
+**Your open-source Android companion for Moondrop Bluetooth audio & USB-C DAC / DSP gear.**
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-3DDC84?style=flat-square&logo=android&logoColor=white&labelColor=333333)](https://android.com) [![UI](https://img.shields.io/badge/UI-Jetpack_Compose_%7C_4_Themes-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white&labelColor=333333)](#appearance) [![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square&labelColor=333333)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-3DDC84?style=flat-square&logo=android&logoColor=white&labelColor=333333)](https://android.com) [![UI](https://img.shields.io/badge/UI-Jetpack_Compose_%7C_4_Themes-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white&labelColor=333333)](#highlights) [![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square&labelColor=333333)](LICENSE)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
-
-*Fast connection popups · Multi-Device Switching · Battery & ANC controls · 5–32 Band Parametric EQ · 6,900+ Target Curves & AutoEQ · USB-C DAC & DSP Controls · 4 Switchable Themes*
 
 </div>
 
 ---
 
-> **Unofficial Companion App**  
-> MoonPair is an independent, community-built Android app for Moondrop Bluetooth audio and USB-C DAC/DSP gear. It isn't affiliated with or endorsed by Moondrop (Chengdu Shuiyueyu Technology Co., Ltd.), and all product names and trademarks belong to their respective owners.
->
-> **Hardware & Firmware Safety**  
-> Firmware checks are **read-only** — MoonPair never flashes or modifies device firmware. All parametric EQ and USB DSP writes are kept within safe limits (`±12 dB`, `20 Hz – 20 kHz`, Q `0.20 – 12.00`) with built-in headroom protection, though saving EQ profiles to device memory or running a USB DAC factory reset is still done at your own discretion.
-
----
-
-## What It Does
-
-MoonPair is a fast, offline-friendly Android 8.0+ app for your Moondrop earbuds, headphones, and USB-C DACs/DSP IEMs. Whether you just want instant battery popups and ANC toggles or you like tuning headphones with parametric EQ and Squiglink curves, everything lives in one clean, lightweight app.
-
-### Everyday Controls & System Integration
-- **Multi-Device Switching & Instant Connection Popups** — Swipe across the home hero card or open the top-bar **Device Picker** to jump between your paired Bluetooth earbuds and plugged-in USB-C DACs, with one-tap reconnect when a device is offline. Optional popups slide up automatically when you connect earbuds or plug in a USB-C DAC/DSP and close when you disconnect, with toggles to hide them on the lock screen or in landscape.
-- **Full Bluetooth Controls** — Works across Bluetrum, Jieli, Qualcomm, and Airoha earbuds and headphones with per-model profiles, automatic feature detection, read-only firmware update checks, and dual-device multipoint management.
-- **Touch Controls, Mode Cycle & Audio Toggles** — Remap single, double, triple, and long-press gestures per earbud, customize your **Mode Cycle Settings** (`ANC`, `Normal`, `Transparency`), and toggle model-supported features like LDAC / LHDC / LC3 codecs, Spatial Audio / Head Tracking, In-Ear Detection, Dynamic Bass, Prompt Sound / Voice, and LEDs.
-- **Matching Hardware Colorways** — Automatic colorway detection where hardware supports it, plus manual **Earbud / Headphone Colorway** selectors for multi-color models (including Space Travel 1 & 2, Nekocake White / Kuroneko, Pill Green / Red / Black, Moca, Dots, Edge 1 & 2, and Singer) synced across the home screen, connection popup, device picker, and touch controls.
-- **Tablets, Foldables & Desk Mode** — Adaptive layouts for phones, tablets, landscape, book-style foldables, and flip phones, including automatic **Desk Mode** when half-folded with a top hardware showcase and lower control deck.
-- **Plug-and-Play USB-C DAC & DSP Support** — Plug in your Moondrop USB-C DAC or DSP cable/IEM over USB OTG for hardware volume, Class-H / Class-AB amp switching, gain steps, DAC filters, mic gain, ENC noise reduction, live mic monitoring, channel balance, LEDs, and onboard flash EQ.
-- **Read-Only Firmware Update Alerts** — Automatically checks for newer official firmware on both Bluetooth earbuds and supported USB-C DACs/DSPs, showing an in-app banner and a one-time notification with translated release notes and a quick **Open Moondrop Link** button (never flashing firmware).
-- **Quick Settings Tiles & Shade Controls** — Control ANC, USB Gain/Amp, or cycle saved EQ presets right from Android Quick Settings (**MoonPair Control** & **MoonPair EQ**) or the ongoing status notification. On locked phones, tiles ask you to unlock first and notifications keep your device details private.
-- **Per-App Auto-Profiles (Opt-In)** — Automatically switch ANC or load an EQ preset when you open chosen apps (like Spotify, YouTube, Maps, or games), with *Sticky* or *Revert on exit* modes. Uses Android Usage Access only — no Accessibility Service needed.
-- **Multilingual** — Available in **English**, **Simplified Chinese (简体中文)**, and **Traditional Chinese (繁體中文)**, using Android's per-app language setting on stock Android 13+ and an in-app language picker on Android 8–12 and OEM skins like HyperOS or ColorOS.
-
-### Sound Studio & Audiophile EQ
-- **Live Parametric EQ (5–32 Bands)** — Hear changes immediately on your earbuds or USB DAC with adjustable Frequency (`20 Hz – 20 kHz`), Gain (`-12 dB` to `+12 dB`), Q factor (`0.20 – 12.00`), and filter types (`Peaking`, `Low Shelf`, `High Shelf`, plus `Low Pass` / `High Pass` on supported USB DSPs). Works across 5-band, 8-band, 10-band, and 32-band hardware — including full open-source EQ for Airoha earbuds with no proprietary binaries. Tap any number to type exact values, with automatic preamp headroom to prevent clipping.
-- **Interactive Frequency Response Graph** — See your live EQ curve overlaid against your device's stock response and your chosen target curve in real time, with active band crosshairs.
-- **6,900+ Target Curves & AutoEQ** — Built-in offline reference targets plus measured curves from **AutoEq**, **Moondrop**, and **HuiHiFi**. Filter cleanly by device type or source, browse localized target names, and auto-fit your hardware's EQ bands to match any target.
-- **Squiglink / Equalizer APO `.txt` Import & Export** — Paste, import, share, or save `.txt` AutoEQ profiles directly to storage (automatically adapted to your device's band count), or back up and restore your entire cross-device EQ library as `.json`.
-- **Blind Audio Preference Test** — A 5-step A/B/C/D listening test across Bass, Mids, and Treble that builds and saves a custom EQ curve based on what sounds best to your ears.
-
-### Appearance
-Pick from four distinct visual styles anytime in **Settings → Appearance**, with **System / Light / Dark** modes, **AMOLED Black** *(Dark mode)*, and smooth theme transitions that respect Android's *Remove animations* setting:
-
-- **Material Expressive** *(Default)* — Google's Material 3 Expressive look that follows your phone's own wallpaper color palette by default (with optional custom styles and seed colors), paired with bouncy spring motion.
-- **HyperOS** *(Auto-selected on HyperOS devices)* — Native HyperOS feel powered by [Miuix](https://github.com/compose-miuix-ui/miuix) and [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), with smooth rounded cards, spring animations, predictive back, and a frosted floating nav bar on Android 13+ (falling back cleanly to a standard HyperOS nav bar on Android 8–12).
-- **Acoustic Studio** — Clean hi-fi deck styling with subtle ambient lighting, crisp technical readouts, and selectable **Champagne Gold** or **Studio Cyan** accents.
-- **Monolith** — High-contrast monochrome styling with crisp hairline borders, dot-matrix headings, technical readouts, and bold red accents.
+> **Friendly Heads-Up (Unofficial App):** MoonPair is an independent, community-built app and isn't affiliated with or endorsed by Moondrop (Chengdu Shuiyueyu Technology Co., Ltd.). All product names and trademarks belong to their respective owners.  
+> **Hardware & Firmware Safety:** Firmware checks are strictly **read-only**, so MoonPair never flashes or modifies firmware. All EQ and USB DSP writes stay within safe limits (`±12 dB`, `20 Hz – 20 kHz`, Q `0.20 – 12.00`) with headroom protection. Writing EQ to device memory or running a USB DAC factory reset is still up to you.
 
 ---
 
@@ -77,63 +39,83 @@ Pick from four distinct visual styles anytime in **Settings → Appearance**, wi
 
 ---
 
+## Download & Setup
+
+<p><a href="https://rookieenough.github.io/Orion-Data/app/?id=moonpair"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png" height="44" alt="Get it on Orion Store" /></a></p>
+
+1. Download the latest APK from [GitHub Releases](https://github.com/Reiux/MoonPair/releases) or **Orion Store**, or track updates automatically with **[Obtainium](https://obtainium.imranr.dev/)** using `https://github.com/Reiux/MoonPair` (you can also check for updates inside **About**).
+2. Open **MoonPair** and walk through the **Welcome Guide** to grant permissions (Bluetooth for wireless earbuds, plus optional Notifications, Display Over Other Apps, Unrestricted Battery, and Usage Access).
+3. Pair your earbuds in Bluetooth Settings or plug in a USB-C DAC/DSP, and you're ready to listen.
+
+---
+
+## Highlights
+
+MoonPair keeps everyday earbud controls quick and friendly while still giving users full parametric EQ tools when you want to tune.
+
+- **Popups & Nearby Pairing:** Connection popups slide up automatically when earbuds connect or a USB-C DAC plugs in (with options to stay quiet on lock screens or in landscape), and Android 12+ Nearby Pairing lets you connect new Moondrop earbuds in one tap.
+- **Full Bluetooth Controls:** L/R/Case battery, ANC / Transparency / Wind / Adaptive modes, gain, custom touch gestures, mode cycle order, LDAC / LHDC / LC3, spatial audio, matching hardware colorways, dual-device multipoint, and read-only firmware update alerts.
+- **USB-C DACs & Gear Rack:** Adjust hardware volume, Class-H / Class-AB amp mode, gain steps, DAC filters, mic gain, ENC, live monitoring, channel balance, LEDs, and onboard flash EQ. Use **Gear Rack** to save per-IEM setups and switch between them in one tap from Device Controls, the USB popup, or Quick Settings.
+- **Sound Studio & AutoEQ:** Tune live 5–32 band parametric EQ with **A / B / Off** comparison, an interactive frequency response graph, 6,900+ target curves, custom `.txt` FR import, a 5-step blind preference test, and **Share EQ** via QR code, link, `.txt`, or `.json` backup.
+- **Automation & Quick Settings:** Customize Quick Settings tiles (**MoonPair Control** & **MoonPair EQ**), use lock-screen-safe shade controls, and turn on Per-App Auto-Profiles for automatic ANC, EQ, USB DAC, or voice-call switching (via Usage Access, with no Accessibility Service).
+- **4 Themes, Foldables & Lite Visuals:** Switch anytime between **Material Expressive**, **HyperOS** ([Miuix](https://github.com/compose-miuix-ui/miuix) + [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)), **Acoustic Studio**, and **Monolith**, with AMOLED Black, automatic **Desk Mode** on foldables, and **Lite visuals** for smooth scrolling on older or budget phones.
+- **Built-in Help & 3 Languages:** Find quick answers for EQ, USB DACs, Gear Rack, and permissions under **About**, with full support for **English**, **简体中文**, and **繁體中文**.
+
+---
+
 ## Supported Devices
 
-- **Verified** — Tested directly on real hardware.
-- **Protocol-Supported *(Untested)*** — Built on the same verified Bluetooth and USB protocols as our tested models, so they should work out of the box — just not confirmed on a physical unit yet. Community feedback is welcome!
+### Verified Hardware
 
-### Bluetooth Audio (TWS, Headphones & Monitors)
-MoonPair ships with 35 model-specific Bluetooth profiles and automatically falls back to standard feature detection for newer or unlisted Moondrop models.
+| Status | Type & Protocol | Model | Verified Controls |
+|---|---|---|---|
+| **Verified** | **Bluetooth TWS (Bluetrum)** | **Space Travel 2** | L/R battery, ANC / Normal / Transparency, Gain, Mode Cycle, Touch, 5-Band PEQ, Connection Popup, Nearby Pairing, Tiles & Notifications |
+| **Verified** | **Bluetooth TWS (Jieli · 5-Mode ANC)** | **Pudding (MD-TWS-056)** | L/R/Case battery, 5-mode ANC (ANC / Normal / Transparency / Adaptive / Wind), Gain, LED, Dual-Device, Prompt Voice (`v3.3.6+`), Mode Cycle, Touch, 10-Band PEQ |
+| **Verified** | **USB-C DAC / DSP (WalkPlay Scheme 11)** | **Echo-A** | 8-Band 96 kHz Flash PEQ, Mic Gain, Mic ENC, Live Mic Monitoring (Sidetone) |
+| **Verified** ([#3](https://github.com/Reiux/MoonPair/issues/3)) | **USB-C DAC / DSP (SPV)** | **Dawn Pro 2** | 8-Band 96 kHz PEQ + Preamp, Class-H / Class-AB Amp Mode, 5 DAC Filters, DAC LED, Factory Reset |
+
+<details>
+<summary>Full Protocol-Supported List (Untested · 65 Bluetooth &amp; USB models)</summary>
+
+These models use the same Bluetooth and USB protocols as our verified hardware, though they haven't been tested on physical units yet.
+
+#### Bluetooth Audio (TWS, Headphones & Monitors)
+MoonPair ships with 37 model-specific profiles and falls back to standard feature detection for newer or unlisted models.
 
 | Status | Category | Models | Capabilities |
 |---|---|---|---|
-| **Verified** | **TWS Earbuds (Bluetrum)** | **Space Travel 2** | L/R battery, ANC / Normal / Transparency, Gain, Mode Cycle, Touch, 5-Band PEQ, Connection Popup, Tiles & Notifications |
-| **Verified** | **TWS Earbuds (Jieli · 5-Mode ANC)** | **Pudding (MD-TWS-056)** | L/R/Case battery, 5-mode ANC (ANC / Normal / Transparency / Adaptive / Wind), Gain, LED, Dual-Device, Prompt Voice (`v3.3.6+`), Mode Cycle, Touch, 10-Band PEQ |
 | Protocol-Supported *(Untested)* | **TWS Earbuds (Bluetrum · 5-Band PEQ)** | Space Travel, Space Travel 2 Ultra, Golden Ages, Golden Ages 2, Robin, Moca, Ultrasonic, Nekocake, Klukai, Yasuno Kiyono, Space Force, Moon Travel, Gray Raven, Susanoo | L/R battery, ANC / Normal / Transparency (+ Wind, Spatial Audio, Wear Detection & Codecs where supported), Gain, Mode Cycle, Touch, 5-Band PEQ |
 | Protocol-Supported *(Untested)* | **TWS Earbuds (Jieli · 5-Mode ANC · 10-Band PEQ)** | Sparxie, Mirage, Dots | L/R/Case battery, 5-mode ANC (ANC / Normal / Transparency / Adaptive / Wind), Gain, LED, Mode Cycle, Touch, 10-Band PEQ |
 | Protocol-Supported *(Untested)* | **TWS Earbuds (Airoha · 4-Mode ANC · 10-Band PEQ)** | The Garden | L/R battery, 4-mode ANC (ANC / Normal / Transparency / Adaptive), Gain, LHDC / LDAC / LC3, Wear Detection, Dual-Device, Prompt Voice, Mode Cycle, Touch, 10-Band PEQ |
-| Protocol-Supported *(Untested)* | **Open-Wear / Non-ANC TWS** | U.C.T.S, Pill, Alice *(Qualcomm)*, Sparks *(Qualcomm)*, Laplace-OBA-II, ZZZ-ANGELS-OWS | Battery readout, Gain / Dynamic Bass / Touch (where supported), 5-Band PEQ (ANC UI automatically hidden) |
+| Protocol-Supported *(Untested)* | **Open-Wear / Non-ANC TWS** | Block, U.C.T.S, Pill, Alice *(Qualcomm)*, Sparks *(Qualcomm)*, Laplace-OBA-II, ZZZ-ANGELS-OWS | Battery readout, Gain / Dynamic Bass / Touch (where supported), 5-Band PEQ (ANC UI automatically hidden; Block is status-only) |
 | Protocol-Supported *(Untested)* | **Over-Ear, Earhooks & Neckband** | Edge, Edge 2 *(Adaptive ANC)*, Singer Headphone, Bianca:Stigmata, Nicole Reeyn *(Adaptive ANC)*, EVO 2 *(10-Band PEQ)*, Voyager *(Qualcomm)*, Littlewhite *(Qualcomm)* | Single / L-R battery readout, ANC / Normal / Transparency (+ Adaptive ANC on Edge 2 & Nicole Reeyn), Gain, 5-Band / 10-Band PEQ |
 | Protocol-Supported *(Untested)* | **Active Monitors (Bluetrum)** | MM3A | Monitor profile, LED, LDAC, Prompt Sound, 8-Band PEQ |
 
-### USB-C DACs, Amplifiers & DSP Cables / IEMs
+#### USB-C DACs, Amplifiers & DSP Cables / IEMs
 
 | Status | USB Protocol Family | Models | Key Hardware Controls |
 |---|---|---|---|
-| **Verified** | **WalkPlay Scheme 11 (HID)** | **Echo-A** | 8-Band 96 kHz Flash PEQ, Mic Gain, Mic ENC, Live Mic Monitoring (Sidetone) |
-| Protocol-Supported *(Untested)* | **SPV & JieliUSB DAC / DSP** | Dawn Pro 2, Moonriver 3, Blue Rose, Echo-BP *(32-band)*, FreeDSP Pro, FreeDSP Mini, Rays, X AG Rays, Marigold, Position, E.S. combo, DHA15, GM01 Pro *(10-band)*, Gaming Maestro *(10-band)* | 8/10/32-Band 96 kHz PEQ + Hardware Slots, Class-H/AB Amp Mode, 3-Step Gain, DAC Filters, LED, Post-Gain, Factory Reset |
+| Protocol-Supported *(Untested)* | **SPV & JieliUSB DAC / DSP** | Moonriver 3, Blue Rose, Echo-BP *(32-band)*, FreeDSP Pro, FreeDSP Mini, Rays, X AG Rays, Marigold, Position, E.S. combo, DHA15, GM01 Pro *(10-band)*, Gaming Maestro *(10-band)*, ARIA3 *(10-band)*, MD-QT-072, Edge 2 *(USB status)* | 8/10/32-Band 96 kHz PEQ + Preamp (Class-H/AB Amp Mode, 3-Step Gain, DAC Filters, LED, Mic Gain, Hardware Slots & Factory Reset on supported models; Edge 2 is status-only over USB) |
 | Protocol-Supported *(Untested)* | **Comture Pure Hardware DAC** | Dawn Pro, Dawn 4.4, Dawn 3.5, Moonriver2 Ti | Independent Hardware Volume (0–100), Low/High Gain, DAC Digital Filters, 3-State LED |
 | Protocol-Supported *(Untested)* | **Jiu / CDSP** | Chu 2 DSP, CDSP, JIU, Old Fashioned | 5-Band 48 kHz Hardware PEQ |
 | Protocol-Supported *(Untested)* | **Synopsys / Freeman3** | Echo-B, FreeDSP, May, Dusk-SP, Starlight, Click *(5-band)* | 5/9-Band 48 kHz Hardware PEQ + Multi-Rate Flash Save + Hardware Slots |
 
-> **Own an untested model?** Give it a try and open an [Issue](https://github.com/Reiux/MoonPair/issues) to share how it works. If any ANC or Gain codes differ on your model, you can remap them live under **Settings → Advanced → GAIA Protocol Overrides** and copy the redacted **Protocol Diagnostics** log to attach.
+</details>
+
+> **Own one of the untested models?** Give it a try and tell us how it works in [Issues](https://github.com/Reiux/MoonPair/issues)! If any ANC or Gain codes differ on a Bluetooth model, you can remap them live under **Settings → Advanced → GAIA Protocol Overrides** and attach the redacted **Protocol Diagnostics** log.
 
 ---
 
-## Installation & Setup
+## Privacy & Permissions
 
-1. Download the latest APK from [GitHub Releases](https://github.com/Reiux/MoonPair/releases), or track updates automatically with **[Obtainium](https://obtainium.imranr.dev/)** using `https://github.com/Reiux/MoonPair`.
-   - You can also check for new releases anytime inside **About → Check for Updates**.
-2. Open **MoonPair** — the first-run **Welcome Guide** walks you through permissions and optional Quick Settings tiles:
-   - **Bluetooth** *(required for wireless earbuds; **Notifications** can be skipped or enabled separately for shade controls)*
-   - **Display Over Other Apps** *(optional — lets the Connection Popup slide over other apps)*
-   - **Unrestricted Battery** *(optional — keeps background monitoring & popups reliable)*
-   - **Usage Access** *(optional — only needed if you turn on Per-App Auto-Profiles)*
-3. Pair your earbuds in Android Bluetooth Settings or plug in your USB-C DAC/DSP — MoonPair picks it up automatically.
+MoonPair runs **completely offline**, with no accounts, analytics, or tracking. HTTPS connections (with strict host checks) only happen when you load online target curves, cache product images, or check for updates. Quick Settings tiles and notifications stay private on lock screens, EQ caches stay on your phone, and diagnostics logs automatically scrub MAC addresses, serial numbers, and device names.
 
----
-
-## Privacy & Security
-
-MoonPair works **completely offline** — no accounts, no analytics, no telemetry. Internet access uses HTTPS only (with strict host checks) and is only touched when you load online Target Response curves, cache product images, or check for app/firmware updates.
-
-- **Protected Connections & Audio Safety:** Bluetooth always uses encrypted paired connections, and all EQ settings are checked and kept within safe limits before being sent to your hardware.
-- **Lockscreen & Local Data Privacy:** Quick Settings tiles ask you to unlock first on a locked phone, notifications hide your device details and block quick toggles while locked, hardware EQ caches stay strictly on your device (never uploaded to cloud backups), and diagnostics logs hide hardware MAC addresses, serial numbers, and paired device names.
-- **Android USB "Capture Audio" Prompt:** On Android 10+, granting USB access to a DAC/adapter with a microphone (such as Echo-A) triggers Android's standard system warning (*"could capture audio through this USB device"*) for apps that don't request microphone permission. MoonPair never records or listens to audio — it only talks to the device's control interface to adjust EQ and hardware settings.
+<details>
+<summary>Permissions &amp; Android USB "Capture Audio" Notice</summary>
 
 | Permission | Why It's Used | Required? |
 |---|---|---|
-| `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` (`neverForLocation`) | Talk to paired Moondrop Bluetooth devices (no location access requested) | For BT devices |
+| `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` (`neverForLocation`) | Talk to paired Moondrop Bluetooth devices and detect optional Nearby Pairing (no location access requested) | For BT devices |
 | `POST_NOTIFICATIONS` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Show live battery & quick ANC controls in the notification shade | Optional |
 | `SYSTEM_ALERT_WINDOW` | Show the automatic Connection Popup over other apps | Optional |
 | `PACKAGE_USAGE_STATS` | Detect the active app for Per-App Auto-Profiles | Opt-in only |
@@ -141,9 +123,16 @@ MoonPair works **completely offline** — no accounts, no analytics, no telemetr
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional unrestricted-battery prompt to keep popups reliable | Optional |
 | `INTERNET` / `ACCESS_NETWORK_STATE` | Optional Target Response curves, product artwork, and read-only update checks | Optional |
 
+**Android USB "Capture Audio" Prompt:** On Android 10+, granting USB access to a DAC or adapter with a microphone (like Echo-A) triggers Android's standard system warning (*"could capture audio through this USB device"*) for apps that do not request microphone permission. MoonPair never records or listens to audio; it only uses the control interface for EQ and hardware settings.
+
+</details>
+
 ---
 
-## Tech Stack & Building from Source
+## Building from Source
+
+<details>
+<summary>Tech Stack &amp; Build Commands</summary>
 
 | Component | Details |
 |---|---|
@@ -151,8 +140,6 @@ MoonPair works **completely offline** — no accounts, no analytics, no telemetr
 | UI & Theming | Jetpack Compose · Material 3 Expressive (`1.5.0-alpha15`) · [Miuix](https://github.com/compose-miuix-ui/miuix) (`0.8.8`, `miuix-nav` / `miuix-blur` `0.9.4`) · [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) · [MaterialKolor](https://github.com/jordond/MaterialKolor) (`material-color-utilities` `4.1.1`) · `androidx.graphics:graphics-shapes` · `androidx.window:window` (`1.5.0`) |
 | Android SDK | `minSdk = 26` (Android 8.0) · `compileSdk = 37` · `targetSdk = 37` (Android 17) |
 | Structure | Single-module standalone Android app |
-
-### Build Commands
 
 ```bash
 # Run unit tests
@@ -180,6 +167,8 @@ storePassword=YOUR_STORE_PASSWORD
 keyAlias=moonpair
 keyPassword=YOUR_KEY_PASSWORD
 ```
+
+</details>
 
 ---
 

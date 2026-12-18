@@ -27,7 +27,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         AppPreferences.init(context)
 
         if (action == Intent.ACTION_BOOT_COMPLETED) {
-            if (AppPreferences.settings.value.autoPopupEnabled &&
+            if (AppPreferences.settings.value.backgroundMonitorEnabled &&
                 BluetoothMonitorService.canStartConnectedDeviceFgs(context)
             ) {
                 try {
@@ -95,21 +95,48 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         when (action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                val bondState = try {
+                    device.bondState
+                } catch (_: SecurityException) {
+                    BluetoothDevice.BOND_NONE
+                }
+                if (bondState == BluetoothDevice.BOND_BONDING) {
+                    MoondropStateStore.log("ACL connected mid-pairing; waiting for bond completion")
+                    return
+                }
                 MoondropStateStore.log("ACL connected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
+                if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                    !MoondropStateStore.state.value.isMonitoring &&
+                    BluetoothMonitorService.canStartConnectedDeviceFgs(context)
+                ) {
+                    BluetoothMonitorService.start(context)
+                }
                 DeviceArtworkCache.prefetchAsync(context, deviceName ?: "")
                 MoondropProtocolClient.refreshKnownDevices(context)
                 // Wait 1100ms so Android's SDP + A2DP + HFP + encryption completes before SPP opens
                 MoondropProtocolClient.inspectDevice(context, device, forceReconnect = false, delayMs = 1100L)
-                launchPopupIfAllowed(context)
+                val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address, deviceName)
+                if (!handledByNearby) {
+                    launchPopupIfAllowed(context)
+                }
             }
 
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                 if (profileState == BluetoothProfile.STATE_CONNECTED) {
                     MoondropStateStore.log("A2DP connected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
+                    if (AppPreferences.settings.value.backgroundMonitorEnabled &&
+                        !MoondropStateStore.state.value.isMonitoring &&
+                        BluetoothMonitorService.canStartConnectedDeviceFgs(context)
+                    ) {
+                        BluetoothMonitorService.start(context)
+                    }
                     DeviceArtworkCache.prefetchAsync(context, deviceName ?: "")
                     MoondropProtocolClient.refreshKnownDevices(context)
                     MoondropProtocolClient.inspectDevice(context, device, forceReconnect = false, delayMs = 700L)
-                    launchPopupIfAllowed(context)
+                    val handledByNearby = NearbyPairingManager.onMoondropDeviceConnected(context, device.address, deviceName)
+                    if (!handledByNearby) {
+                        launchPopupIfAllowed(context)
+                    }
                 } else if (profileState == BluetoothProfile.STATE_DISCONNECTED) {
                     if (!MoondropProtocolClient.isDeviceConnectedAtOs(device)) {
                         handleDisconnect(context, device, deviceName)
@@ -161,12 +188,15 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 rightBattery = null,
                 caseBattery = null,
                 overallBattery = null,
+                gaiaBatteryFallbackAllowed = false,
                 gainLevel = null,
                 eqHardwareEditable = false,
+                protocolType = ProtocolType.UNKNOWN,
             )
         }
         MoondropStateStore.log("Disconnected: ${if (BuildConfig.DEBUG) deviceName else "BT device"}")
         MoondropProtocolClient.disconnect()
+        NearbyPairingManager.onMoondropDeviceDisconnected(context)
         BluetoothMonitorService.refreshNotification(context)
         AncTileService.requestRefresh(context)
     }
@@ -213,6 +243,55 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 context.startActivity(popupIntent)
             } else {
                 BluetoothMonitorService.postPopupNotification(context)
+            }
+        }
+
+        internal fun launchNearbyPopupIfAllowed(context: Context): Boolean {
+            val prefs = AppPreferences.settings.value
+            if (!prefs.autoPopupEnabled || !prefs.nearbyPairingPopupEnabled) return false
+
+            if (prefs.hideOnLockScreen) {
+                val km = context.getSystemService(KeyguardManager::class.java)
+                if (km?.isKeyguardLocked == true) {
+                    MoondropStateStore.log("Nearby popup suppressed (lock screen)")
+                    return false
+                }
+            }
+
+            if (prefs.hideInLandscape) {
+                val orientation = context.resources.configuration.orientation
+                if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    MoondropStateStore.log("Nearby popup suppressed (landscape)")
+                    return false
+                }
+            }
+
+            val nearby = NearbyPairingManager.state.value ?: return false
+
+            if (Settings.canDrawOverlays(context)) {
+                val popupIntent = Intent(context, PopupActivity::class.java).apply {
+                    putExtra(PopupActivity.EXTRA_IS_PREVIEW, false)
+                    putExtra(PopupActivity.EXTRA_NEARBY_MODE, true)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                try {
+                    context.startActivity(popupIntent)
+                    return true
+                } catch (_: Throwable) {
+                    BluetoothMonitorService.postNearbyPopupNotification(
+                        context = context,
+                        displayModel = nearby.displayModel,
+                        isAlreadyBonded = nearby.isAlreadyBonded,
+                    )
+                    return true
+                }
+            } else {
+                BluetoothMonitorService.postNearbyPopupNotification(
+                    context = context,
+                    displayModel = nearby.displayModel,
+                    isAlreadyBonded = nearby.isAlreadyBonded,
+                )
+                return true
             }
         }
 
