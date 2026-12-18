@@ -56,6 +56,12 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = rootProject.file(releaseStoreFilePath!!)
@@ -84,6 +90,7 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev.$devBuildTag"
             manifestPlaceholders["appLabel"] = "MoonPair (Dev)"
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = true
