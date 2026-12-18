@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -299,8 +298,9 @@ fun AncButtonSettingsSheet(
     supportedModes: List<AncMode>,
     initialOrder: AncSwitchOrder,
     initialEnabledModes: Set<AncMode>,
+    initialMasterEnabled: Boolean = true,
     onDismiss: () -> Unit,
-    onApply: (AncSwitchOrder, Set<AncMode>) -> Unit,
+    onApply: (AncSwitchOrder, Set<AncMode>, Boolean) -> Unit,
 ) {
     val style = MoondropDesign.style
     val tokens = MoondropDesign.tokens
@@ -338,12 +338,17 @@ fun AncButtonSettingsSheet(
         mutableStateOf(valid.ifEmpty { deviceModes.toSet() })
     }
 
+    var masterEnabled by remember(initialMasterEnabled, show) {
+        mutableStateOf(initialMasterEnabled)
+    }
+
     var draggingMode by remember { mutableStateOf<AncMode?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val rowHeightsPx = remember { mutableStateMapOf<AncMode, Int>() }
 
     val latestOrderedModes by rememberUpdatedState(orderedModes)
     val latestEnabledModes by rememberUpdatedState(enabledModes)
+    val latestMasterEnabled by rememberUpdatedState(masterEnabled)
     val latestOnApply by rememberUpdatedState(onApply)
 
     fun modeLabel(mode: AncMode): Int = when (mode) {
@@ -404,6 +409,66 @@ fun AncButtonSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.fgSecondary,
                 )
+            }
+
+            // Master enable/disable switch matching the exact 4-theme card geometry below
+            val onToggleMaster: (Boolean) -> Unit = { next ->
+                masterEnabled = next
+                onApply(AncSwitchOrder.fromModes(orderedModes), enabledModes, next)
+            }
+            if (isHyperOs) {
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = tokens.cardRadius,
+                    insideMargin = PaddingValues(0.dp),
+                    colors = MiuixCardDefaults.defaultColors(color = tokens.card),
+                ) {
+                    top.yukonga.miuix.kmp.extra.SuperSwitch(
+                        checked = masterEnabled,
+                        onCheckedChange = onToggleMaster,
+                        title = stringResource(R.string.anc_cycle_master_toggle),
+                        summary = stringResource(R.string.anc_cycle_master_sub),
+                    )
+                }
+            } else {
+                val masterShape = RoundedCornerShape(tokens.cardRadius)
+                Surface(
+                    onClick = { onToggleMaster(!masterEnabled) },
+                    shape = masterShape,
+                    color = if (isExpressive) MaterialTheme.colorScheme.surfaceContainer else tokens.card,
+                    border = if (isExpressive) null else BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(masterShape),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isMonolith) {
+                                    stringResource(R.string.anc_cycle_master_toggle).uppercase()
+                                } else {
+                                    stringResource(R.string.anc_cycle_master_toggle)
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                ),
+                                color = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
+                            )
+                            Text(
+                                text = stringResource(R.string.anc_cycle_master_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isExpressive) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgSecondary,
+                            )
+                        }
+                        ExpressiveSwitch(checked = masterEnabled, onCheckedChange = onToggleMaster)
+                    }
+                }
             }
 
             val activeCycleLabels = orderedModes
@@ -544,7 +609,7 @@ fun AncButtonSettingsSheet(
                                 val handleShape = if (isHyperOs) miuixShape(10.dp) else RoundedCornerShape(8.dp)
                                 Box(
                                     modifier = Modifier
-                                        .size(if (isExpressive) 48.dp else 38.dp)
+                                        .size(48.dp)
                                         .clip(handleShape)
                                         .background(
                                             when {
@@ -553,7 +618,7 @@ fun AncButtonSettingsSheet(
                                                     else MaterialTheme.colorScheme.surfaceContainerHigh
                                                 }
                                                 isMonolith -> {
-                                                    if (isDragging) Color(0xFFD71921) else Color.Transparent
+                                                    if (isDragging) tokens.accent else Color.Transparent
                                                 }
                                                 isStudio -> {
                                                     if (isDragging) tokens.glass else tokens.track.copy(alpha = 0.65f)
@@ -636,6 +701,7 @@ fun AncButtonSettingsSheet(
                                                         latestOnApply(
                                                             AncSwitchOrder.fromModes(latestOrderedModes),
                                                             latestEnabledModes,
+                                                            latestMasterEnabled,
                                                         )
                                                     }
                                                 }
@@ -762,7 +828,7 @@ fun AncButtonSettingsSheet(
                                     }
                                     if (updated != enabledModes) {
                                         enabledModes = updated
-                                        onApply(AncSwitchOrder.fromModes(orderedModes), updated)
+                                        onApply(AncSwitchOrder.fromModes(orderedModes), updated, masterEnabled)
                                     }
                                 }
 
@@ -869,19 +935,7 @@ fun AncButtonSettingsSheet(
             sheetMaxWidth = posture.adaptiveSheetMaxWidth(600.dp),
             sheetGesturesEnabled = draggingMode == null,
             contentWindowInsets = { adaptiveSheetWindowInsets(600) },
-            dragHandle = {
-                if (isExpressive) {
-                    BottomSheetDefaults.DragHandle()
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 12.dp, bottom = 6.dp)
-                            .width(if (isMonolith) 32.dp else 36.dp)
-                            .height(if (isStudio) 1.dp else 2.dp)
-                            .background(tokens.border),
-                    )
-                }
-            },
+            dragHandle = null,
             shape = when {
                 isMonolith -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
                 isStudio -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
@@ -890,12 +944,13 @@ fun AncButtonSettingsSheet(
             containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else tokens.canvas,
             contentColor = if (isExpressive) MaterialTheme.colorScheme.onSurface else tokens.fgPrimary,
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             ) {
+                ThemedSheetDragHandle()
                 sheetBody()
             }
         }

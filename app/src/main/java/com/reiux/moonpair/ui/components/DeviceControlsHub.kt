@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -57,7 +58,6 @@ import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +89,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -942,7 +944,7 @@ private fun BentoControlTile(
         targetValue = when {
             isExpressive && tile.active -> activeExpressiveOnContainer
             isExpressive -> MaterialTheme.colorScheme.surfaceContainerHighest
-            style == AppThemeStyle.MONOLITH && tile.active -> Color(0xFFD71921)
+            style == AppThemeStyle.MONOLITH && tile.active -> tokens.accent
             style == AppThemeStyle.MONOLITH -> Color.Transparent
             style == AppThemeStyle.STUDIO && tile.active -> tokens.glass
             else -> tokens.track
@@ -954,7 +956,7 @@ private fun BentoControlTile(
         targetValue = when {
             isExpressive && tile.active -> activeExpressiveContainer
             isExpressive -> MaterialTheme.colorScheme.onSurfaceVariant
-            style == AppThemeStyle.MONOLITH && tile.active -> Color.White
+            style == AppThemeStyle.MONOLITH && tile.active -> tokens.accentOn
             tile.active -> tokens.accent
             else -> tokens.fgSecondary
         },
@@ -1006,7 +1008,7 @@ private fun BentoControlTile(
             else -> BorderStroke(1.dp, borderColor)
         },
         interactionSource = interactionSource,
-        modifier = modifier,
+        modifier = modifier.clip(shape),
     ) {
         val statusIndicator: @Composable () -> Unit = {
             when (style) {
@@ -1226,19 +1228,7 @@ private fun ThemedControlSheet(
             sheetState = sheetState,
             sheetMaxWidth = posture.adaptiveSheetMaxWidth(600.dp),
             contentWindowInsets = { adaptiveSheetWindowInsets(600) },
-            dragHandle = {
-                if (isExpressive) {
-                    BottomSheetDefaults.DragHandle()
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 12.dp, bottom = 6.dp)
-                            .width(if (style == AppThemeStyle.MONOLITH) 32.dp else 36.dp)
-                            .height(if (style == AppThemeStyle.STUDIO) 1.dp else 2.dp)
-                            .background(tokens.border),
-                    )
-                }
-            },
+            dragHandle = null,
             shape = when (style) {
                 AppThemeStyle.MONOLITH -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
                 AppThemeStyle.STUDIO -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
@@ -1253,9 +1243,10 @@ private fun ThemedControlSheet(
                     .heightIn(max = m3SheetMax)
                     .verticalScroll(rememberScrollState())
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                ThemedSheetDragHandle()
                 Text(
                     text = if (style == AppThemeStyle.MONOLITH) title.uppercase() else title,
                     style = when (style) {
@@ -1815,7 +1806,7 @@ private fun DualDeviceSheet(
                     isHyperOs -> {
                         MiuixIconButton(
                             onClick = onRefreshHosts,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -1826,12 +1817,13 @@ private fun DualDeviceSheet(
                         }
                     }
                     else -> {
+                        val refreshShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
                         Surface(
                             onClick = onRefreshHosts,
-                            shape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp),
+                            shape = refreshShape,
                             color = if (isMonolith) Color.Transparent else tokens.glass,
                             border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(44.dp).clip(refreshShape),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -1882,7 +1874,7 @@ private fun DualDeviceSheet(
                                 if (host.slotIndex != 0) {
                                     MiuixIconButton(
                                         onClick = { onDisconnectHost(host.macAddress) },
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(44.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
@@ -1959,12 +1951,13 @@ private fun DualDeviceSheet(
                                                 )
                                             }
                                         } else {
+                                            val closeHostShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
                                             Surface(
                                                 onClick = { onDisconnectHost(host.macAddress) },
-                                                shape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp),
+                                                shape = closeHostShape,
                                                 color = if (isMonolith) Color.Transparent else tokens.glass,
                                                 border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                                                modifier = Modifier.size(32.dp),
+                                                modifier = Modifier.size(44.dp).clip(closeHostShape),
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -2034,6 +2027,8 @@ fun UsbDeviceControlsHub(
     onToggleEqPostGain: (Boolean) -> Unit,
     onChangeEqPostGainDb: (Float) -> Unit,
     onFactoryResetUsb: () -> Unit,
+    activeGearRackRigName: String? = null,
+    onOpenGearRack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val style = MoondropDesign.style
@@ -2052,7 +2047,7 @@ fun UsbDeviceControlsHub(
     val showPostGain = caps.supportsEqPostGain
     val showFactoryReset = caps.supportsFactoryReset
 
-    if (!showAmp && !showGain && !showFilter && !showLed && !showMicGain && !showMicEnc && !showMicMonitor && !showBalance && !showPostGain && !showFactoryReset) {
+    if (!showAmp && !showGain && !showFilter && !showLed && !showMicGain && !showMicEnc && !showMicMonitor && !showBalance && !showPostGain && !showFactoryReset && onOpenGearRack == null) {
         return
     }
 
@@ -2221,6 +2216,13 @@ fun UsbDeviceControlsHub(
                         onClick = { showPostGainSheet = true },
                     )
                 }
+                if (onOpenGearRack != null) {
+                    SuperArrow(
+                        title = stringResource(R.string.gear_rack_title),
+                        summary = activeGearRackRigName ?: stringResource(R.string.gear_rack_add_short),
+                        onClick = onOpenGearRack,
+                    )
+                }
                 if (showFactoryReset) {
                     SuperArrow(
                         title = stringResource(R.string.usb_factory_reset),
@@ -2377,6 +2379,19 @@ fun UsbDeviceControlsHub(
                         active = state.usbEqPostGainEnabled,
                         isToggle = false,
                         onClick = { showPostGainSheet = true },
+                    ),
+                )
+            }
+            if (onOpenGearRack != null) {
+                add(
+                    BentoControlTileModel(
+                        key = "usb_gear_rack",
+                        title = stringResource(R.string.gear_rack_title),
+                        status = activeGearRackRigName ?: stringResource(R.string.gear_rack_add_short),
+                        icon = Icons.Rounded.Headphones,
+                        active = activeGearRackRigName != null,
+                        isToggle = false,
+                        onClick = onOpenGearRack,
                     ),
                 )
             }
@@ -2613,17 +2628,18 @@ private fun UsbDacFilterSheet(
                     isStudio -> BorderStroke(0.5.dp, tokens.border)
                     else -> null
                 }
+                val filterRowShape = when (style) {
+                    AppThemeStyle.HYPEROS -> miuixShape(tokens.innerRadius)
+                    AppThemeStyle.MONOLITH -> RoundedCornerShape(10.dp)
+                    AppThemeStyle.STUDIO -> RoundedCornerShape(12.dp)
+                    AppThemeStyle.EXPRESSIVE -> MaterialTheme.shapes.large
+                }
                 Surface(
                     onClick = { onSelectFilter(mode.wireCode) },
-                    shape = when (style) {
-                        AppThemeStyle.HYPEROS -> miuixShape(tokens.innerRadius)
-                        AppThemeStyle.MONOLITH -> RoundedCornerShape(10.dp)
-                        AppThemeStyle.STUDIO -> RoundedCornerShape(12.dp)
-                        AppThemeStyle.EXPRESSIVE -> MaterialTheme.shapes.large
-                    },
+                    shape = filterRowShape,
                     color = rowBg,
                     border = borderStroke,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clip(filterRowShape),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -2780,7 +2796,7 @@ private fun UsbChannelBalanceSheet(
                         draftBalance = 0f
                         onChangeBalance(0)
                     },
-                    height = if (style == AppThemeStyle.EXPRESSIVE) 44.dp else 34.dp,
+                    height = 48.dp,
                 )
             }
         }
@@ -2827,7 +2843,7 @@ private fun UsbPostGainSheet(
     val tokens = MoondropDesign.tokens
     val isMonolith = style == AppThemeStyle.MONOLITH
     var draftPostGain by remember(postGainDb, show) { mutableFloatStateOf(postGainDb.coerceIn(0f, 15f)) }
-    val stepped = (round(draftPostGain * 2f) / 2f).coerceIn(0f, 15f)
+    val stepped = (round(draftPostGain * 10f) / 10f).coerceIn(0f, 15f)
 
     ThemedControlSheet(
         show = show,
@@ -2885,15 +2901,73 @@ private fun UsbPostGainSheet(
             }
         }
         if (enabled) {
-            ThemedSlider(
-                value = draftPostGain,
-                onValueChange = { draftPostGain = round(it * 2f) / 2f },
-                onValueChangeFinished = {
-                    onChangePostGainDb((round(draftPostGain * 2f) / 2f).coerceIn(0f, 15f))
-                },
-                valueRange = 0f..15f,
+            val stepShape = when (style) {
+                AppThemeStyle.EXPRESSIVE -> CircleShape
+                AppThemeStyle.HYPEROS -> miuixShape(10.dp)
+                AppThemeStyle.STUDIO -> RoundedCornerShape(8.dp)
+                AppThemeStyle.MONOLITH -> RoundedCornerShape(4.dp)
+            }
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val decPostCd = stringResource(R.string.cd_decrease_post_gain)
+                val incPostCd = stringResource(R.string.cd_increase_post_gain)
+                Surface(
+                    onClick = {
+                        val next = com.reiux.moonpair.usb.UsbNvramVault.stepPostGainDb(stepped, -0.1f)
+                        draftPostGain = next
+                        onChangePostGainDb(next)
+                    },
+                    shape = stepShape,
+                    color = tokens.track,
+                    border = if (tokens.cardBorderWidth > 0.dp) BorderStroke(tokens.cardBorderWidth, tokens.border) else null,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(stepShape)
+                        .semantics { contentDescription = decPostCd },
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            text = "-0.1",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                            color = tokens.fgPrimary,
+                        )
+                    }
+                }
+                ThemedSlider(
+                    value = draftPostGain,
+                    onValueChange = { draftPostGain = round(it * 2f) / 2f },
+                    onValueChangeFinished = {
+                        onChangePostGainDb((round(draftPostGain * 10f) / 10f).coerceIn(0f, 15f))
+                    },
+                    valueRange = 0f..15f,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = {
+                        val next = com.reiux.moonpair.usb.UsbNvramVault.stepPostGainDb(stepped, +0.1f)
+                        draftPostGain = next
+                        onChangePostGainDb(next)
+                    },
+                    shape = stepShape,
+                    color = tokens.track,
+                    border = if (tokens.cardBorderWidth > 0.dp) BorderStroke(tokens.cardBorderWidth, tokens.border) else null,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(stepShape)
+                        .semantics { contentDescription = incPostCd },
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            text = "+0.1",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                            color = tokens.accent,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -3004,6 +3078,10 @@ private fun UsbFactoryResetDialog(
                 Button(
                     onClick = onConfirm,
                     shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                 ) {
                     Text(stringResource(R.string.action_reset))
                 }
@@ -3084,15 +3162,33 @@ private fun UsbFactoryResetDialog(
                         ThemedSecondaryButton(
                             text = stringResource(R.string.action_cancel),
                             onClick = onDismiss,
-                            height = 42.dp,
+                            height = 48.dp,
                             modifier = Modifier.weight(1f),
                         )
-                        ThemedPrimaryButton(
-                            text = stringResource(R.string.action_reset),
+                        val destructiveShape = RoundedCornerShape(if (isMonolith) 10.dp else 12.dp)
+                        Surface(
                             onClick = onConfirm,
-                            height = 42.dp,
-                            modifier = Modifier.weight(1f),
-                        )
+                            shape = destructiveShape,
+                            color = tokens.batteryLow,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(destructiveShape),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (isMonolith) stringResource(R.string.action_reset).uppercase() else stringResource(R.string.action_reset),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else PlusJakartaSansFamily,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -106,6 +107,7 @@ import com.reiux.moonpair.ui.components.ThemedDivider
 import com.reiux.moonpair.ui.components.ThemedSegmentedOptions
 import com.reiux.moonpair.ui.theme.DotoDisplayFamily
 import com.reiux.moonpair.ui.theme.JetBrainsMonoFamily
+import com.reiux.moonpair.ui.theme.LocalReducedMotion
 import com.reiux.moonpair.ui.theme.LocalWindowPosture
 import com.reiux.moonpair.ui.theme.MoondropDesign
 import com.reiux.moonpair.ui.theme.PlusJakartaSansFamily
@@ -224,16 +226,21 @@ private fun HyperOsProvisionAuroraBackdrop(
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
-    val infinite = rememberInfiniteTransition(label = "hyperProvisionAurora")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "hyperAuroraPhase",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val phase = if (reducedMotion) {
+        0.4f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "hyperProvisionAurora")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "hyperAuroraPhase",
+        ).value
+    }
     // Ambient glow palette stops:
     // uColorBlack = (0.961, 0.157, 0.157), uColorMid = (0.604, 0.659, 0.961), uColorWhite = (0.302, 0.290, 0.843)
     val coral = Color(0xFFF52828)
@@ -1304,14 +1311,18 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (page == 0) {
+                    val langChipShape = RoundedCornerShape(8.dp)
                     Surface(
                         onClick = props.onOpenLanguage,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = langChipShape,
                         color = Color.Transparent,
                         border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(langChipShape),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 10.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                            modifier = Modifier.padding(start = 10.dp, end = 7.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -1339,20 +1350,28 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                         }
                     }
                 } else {
-                    Surface(
-                        onClick = props.onBackStep,
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, tokens.border),
-                        modifier = Modifier.size(38.dp),
+                    val backShape = RoundedCornerShape(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(backShape)
+                            .clickable(onClick = props.onBackStep),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                                tint = tokens.fgPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        Surface(
+                            shape = backShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, tokens.border),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back),
+                                    tint = tokens.fgPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1371,19 +1390,24 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                         color = tokens.fgMuted,
                     )
                     if (props.allowSkip && page < lastPage) {
-                        Text(
-                            text = stringResource(R.string.action_skip).uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp,
-                            ),
-                            color = tokens.fgSecondary,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(onClick = props.onFinish)
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                        )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_skip).uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = tokens.fgSecondary,
+                            )
+                        }
                     }
                 }
             }
@@ -1459,15 +1483,17 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                 if (page < lastPage) R.string.action_continue else R.string.action_get_started,
             ).uppercase()
 
+            val monoCtaShape = RoundedCornerShape(10.dp)
             Surface(
                 onClick = props.onForwardStep,
-                shape = RoundedCornerShape(10.dp),
+                shape = monoCtaShape,
                 color = ctaBg,
                 border = BorderStroke(1.dp, tokens.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = if (isCompactHeight) 6.dp else 10.dp, bottom = if (isCompactHeight) 4.dp else 10.dp)
-                    .height(if (isCompactHeight) 46.dp else 54.dp),
+                    .height(if (isCompactHeight) 48.dp else 54.dp)
+                    .clip(monoCtaShape),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -1501,15 +1527,20 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
 private fun MonolithWelcomePage(isWideLayout: Boolean) {
     val tokens = MoondropDesign.tokens
     val isCompactHeight = LocalWindowPosture.current.isCompactHeight
-    val spin by rememberInfiniteTransition(label = "monoWelcomeDial").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "monoDialDeg",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val spin = if (reducedMotion) {
+        0f
+    } else {
+        rememberInfiniteTransition(label = "monoWelcomeDial").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 28000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "monoDialDeg",
+        ).value
+    }
 
     val outerSize = when {
         isCompactHeight -> 124.dp
@@ -1782,7 +1813,7 @@ private fun MonolithFeaturesPage(isWideLayout: Boolean) {
                     .verticalScroll(rememberScrollState()),
             ) {
                 MonolithSectionPageHeader(
-                    tag = "SYSTEM / CAPABILITIES",
+                    tag = stringResource(R.string.onboard_eyebrow_capabilities).uppercase(),
                     title = stringResource(R.string.onboard_features_title),
                     subtitle = stringResource(R.string.onboard_features_sub),
                 )
@@ -1804,7 +1835,7 @@ private fun MonolithFeaturesPage(isWideLayout: Boolean) {
             verticalArrangement = Arrangement.Center,
         ) {
             MonolithSectionPageHeader(
-                tag = "SYSTEM / CAPABILITIES",
+                tag = stringResource(R.string.onboard_eyebrow_capabilities).uppercase(),
                 title = stringResource(R.string.onboard_features_title),
                 subtitle = stringResource(R.string.onboard_features_sub),
             )
@@ -1863,10 +1894,11 @@ private fun MonolithStylePage(
                     color = tokens.card,
                     border = BorderStroke(
                         if (isSelected) 1.5.dp else 1.dp,
-                        if (isSelected) Color(0xFFD71921) else tokens.border,
+                        if (isSelected) tokens.accent else tokens.border,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .onGloballyPositioned { rowCoords = it }
                         .pointerInput(option) {
                             awaitEachGesture {
@@ -1945,7 +1977,7 @@ private fun MonolithStylePage(
                     .verticalScroll(rememberScrollState()),
             ) {
                 MonolithSectionPageHeader(
-                    tag = "INTERFACE / THEME",
+                    tag = stringResource(R.string.onboard_eyebrow_theme).uppercase(),
                     title = stringResource(R.string.onboard_style_title),
                     subtitle = stringResource(R.string.onboard_style_sub),
                 )
@@ -1967,7 +1999,7 @@ private fun MonolithStylePage(
             verticalArrangement = Arrangement.Center,
         ) {
             MonolithSectionPageHeader(
-                tag = "INTERFACE / THEME",
+                tag = stringResource(R.string.onboard_eyebrow_theme).uppercase(),
                 title = stringResource(R.string.onboard_style_title),
                 subtitle = stringResource(R.string.onboard_style_sub),
             )
@@ -2028,22 +2060,27 @@ private fun MonolithPermissionsPage(
     }
 
     val refreshBadge: @Composable (Modifier) -> Unit = { mod ->
+        val refreshShape = RoundedCornerShape(8.dp)
         Surface(
             onClick = onRefreshPermissions,
-            shape = RoundedCornerShape(8.dp),
+            shape = refreshShape,
             color = Color.Transparent,
             border = BorderStroke(1.dp, tokens.border),
-            modifier = mod,
+            modifier = mod
+                .heightIn(min = 40.dp)
+                .clip(refreshShape),
         ) {
-            Text(
-                text = stringResource(R.string.onboard_check_again).uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = JetBrainsMonoFamily,
-                    letterSpacing = 0.6.sp,
-                ),
-                color = tokens.accent,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.onboard_check_again).uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    color = tokens.accent,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                )
+            }
         }
     }
 
@@ -2060,7 +2097,7 @@ private fun MonolithPermissionsPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 MonolithSectionPageHeader(
-                    tag = "HARDWARE / ACCESS",
+                    tag = stringResource(R.string.onboard_eyebrow_access).uppercase(),
                     title = stringResource(R.string.onboard_setup_title),
                     subtitle = stringResource(R.string.onboard_setup_sub),
                 )
@@ -2085,7 +2122,7 @@ private fun MonolithPermissionsPage(
             verticalArrangement = Arrangement.Center,
         ) {
             MonolithSectionPageHeader(
-                tag = "HARDWARE / ACCESS",
+                tag = stringResource(R.string.onboard_eyebrow_access).uppercase(),
                 title = stringResource(R.string.onboard_setup_title),
                 subtitle = stringResource(R.string.onboard_setup_sub),
             )
@@ -2112,6 +2149,7 @@ private fun MonolithPermRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = !granted, onClick = onAction)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2159,21 +2197,24 @@ private fun MonolithPermRow(
                 )
             }
         } else {
+            val actionShape = RoundedCornerShape(8.dp)
             Surface(
-                onClick = onAction,
-                shape = RoundedCornerShape(8.dp),
+                shape = actionShape,
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, tokens.accent),
+                modifier = Modifier.heightIn(min = 36.dp),
             ) {
-                Text(
-                    text = actionLabel.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = tokens.accent,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = actionLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = tokens.accent,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -2190,15 +2231,20 @@ private fun MonolithReadyPage(
 ) {
     val tokens = MoondropDesign.tokens
     val isCompactHeight = LocalWindowPosture.current.isCompactHeight
-    val spin by rememberInfiniteTransition(label = "monoReadyRing").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 20000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "monoReadyDeg",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val spin = if (reducedMotion) {
+        0f
+    } else {
+        rememberInfiniteTransition(label = "monoReadyRing").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 20000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "monoReadyDeg",
+        ).value
+    }
 
     val outerSize = when {
         isCompactHeight -> 108.dp
@@ -2391,15 +2437,19 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (page == 0) {
+                    val studioLangShape = RoundedCornerShape(10.dp)
                     Surface(
                         onClick = props.onOpenLanguage,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = studioLangShape,
                         color = tokens.glass,
                         border = BorderStroke(0.75.dp, tokens.border),
                         tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(studioLangShape),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -2428,30 +2478,38 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
                         }
                     }
                 } else {
-                    Surface(
-                        onClick = props.onBackStep,
-                        shape = RoundedCornerShape(10.dp),
-                        color = tokens.glass,
-                        border = BorderStroke(0.5.dp, tokens.border),
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.size(38.dp),
+                    val studioBackShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(studioBackShape)
+                            .clickable(onClick = props.onBackStep),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                                tint = tokens.fgPrimary,
-                                modifier = Modifier.size(19.dp),
-                            )
+                        Surface(
+                            shape = studioBackShape,
+                            color = tokens.glass,
+                            border = BorderStroke(0.5.dp, tokens.border),
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back),
+                                    tint = tokens.fgPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 Text(
                     text = if (posture.isCompactWidth) {
-                        "0${page + 1}/0${props.totalPages}"
+                        "%02d/%02d".format(page + 1, props.totalPages)
                     } else {
-                        "STEP 0${page + 1} / 0${props.totalPages}"
+                        stringResource(R.string.onboard_eyebrow_step, page + 1, props.totalPages).uppercase()
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
@@ -2463,25 +2521,31 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
                 )
 
                 if (props.allowSkip && page < lastPage) {
+                    val studioSkipShape = RoundedCornerShape(10.dp)
                     Surface(
                         onClick = props.onFinish,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = studioSkipShape,
                         color = Color.Transparent,
                         border = BorderStroke(0.5.dp, tokens.border),
                         tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(studioSkipShape),
                     ) {
-                        Text(
-                            text = stringResource(R.string.action_skip),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = PlusJakartaSansFamily,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = tokens.fgSecondary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.action_skip),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = PlusJakartaSansFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = tokens.fgSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
+                        }
                     }
                 } else {
-                    Spacer(Modifier.width(38.dp))
+                    Spacer(Modifier.width(44.dp))
                 }
             }
 
@@ -2545,14 +2609,16 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
             val primaryLabel = stringResource(
                 if (page < lastPage) R.string.action_continue else R.string.action_get_started,
             )
+            val studioCtaShape = RoundedCornerShape(12.dp)
             Surface(
                 onClick = props.onForwardStep,
-                shape = RoundedCornerShape(12.dp),
+                shape = studioCtaShape,
                 color = tokens.accent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = if (isCompactHeight) 6.dp else 10.dp, bottom = if (isCompactHeight) 4.dp else 10.dp)
-                    .height(if (isCompactHeight) 46.dp else 52.dp),
+                    .height(if (isCompactHeight) 48.dp else 52.dp)
+                    .clip(studioCtaShape),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -2586,15 +2652,20 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
 private fun StudioWelcomePage(isWideLayout: Boolean) {
     val tokens = MoondropDesign.tokens
     val isCompactHeight = LocalWindowPosture.current.isCompactHeight
-    val pulse by rememberInfiniteTransition(label = "studioHalo").animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.56f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "studioHaloAlpha",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val pulse = if (reducedMotion) {
+        0.42f
+    } else {
+        rememberInfiniteTransition(label = "studioHalo").animateFloat(
+            initialValue = 0.28f,
+            targetValue = 0.56f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "studioHaloAlpha",
+        ).value
+    }
 
     val outerSize = when {
         isCompactHeight -> 126.dp
@@ -2651,7 +2722,7 @@ private fun StudioWelcomePage(isWideLayout: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "ACOUSTIC COMPANION",
+                    text = stringResource(R.string.onboard_eyebrow_companion).uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.SemiBold,
@@ -2688,7 +2759,7 @@ private fun StudioWelcomePage(isWideLayout: Boolean) {
             Spacer(Modifier.height(if (isCompactHeight) 16.dp else 28.dp))
 
             Text(
-                text = "ACOUSTIC COMPANION",
+                text = stringResource(R.string.onboard_eyebrow_companion).uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -2836,7 +2907,7 @@ private fun StudioFeaturesPage(isWideLayout: Boolean) {
                     .verticalScroll(rememberScrollState()),
             ) {
                 StudioSectionHeader(
-                    eyebrow = "SOUND & CONTROL",
+                    eyebrow = stringResource(R.string.onboard_eyebrow_sound_control).uppercase(),
                     title = stringResource(R.string.onboard_features_title),
                     subtitle = stringResource(R.string.onboard_features_sub),
                     centered = false,
@@ -2859,7 +2930,7 @@ private fun StudioFeaturesPage(isWideLayout: Boolean) {
             verticalArrangement = Arrangement.Center,
         ) {
             StudioSectionHeader(
-                eyebrow = "SOUND & CONTROL",
+                eyebrow = stringResource(R.string.onboard_eyebrow_sound_control).uppercase(),
                 title = stringResource(R.string.onboard_features_title),
                 subtitle = stringResource(R.string.onboard_features_sub),
             )
@@ -2926,6 +2997,7 @@ private fun StudioStylePage(
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .onGloballyPositioned { rowCoords = it }
                             .pointerInput(option) {
                                 awaitEachGesture {
@@ -2998,7 +3070,12 @@ private fun StudioStylePage(
                             val isAccentSelected = accentOpt == selectedStudioAccent
                             var accentCoords by remember(accentOpt) { mutableStateOf<LayoutCoordinates?>(null) }
                             var accentTapInRoot by remember(accentOpt) { mutableStateOf<Offset?>(null) }
-                            val swatchColor = if (accentOpt == StudioAccent.CHAMPAGNE) Color(0xFFF2C272) else Color(0xFF00CBEB)
+                            val swatchColor = if (accentOpt == StudioAccent.CHAMPAGNE) {
+                                if (isDark) Color(0xFFF2C272) else Color(0xFF9A6400)
+                            } else {
+                                if (isDark) Color(0xFF00CBEB) else Color(0xFF007B94)
+                            }
+                            val accentShape = RoundedCornerShape(10.dp)
                             Surface(
                                 onClick = {
                                     if (!isAccentSelected) {
@@ -3018,12 +3095,14 @@ private fun StudioStylePage(
                                         }
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = accentShape,
                                 color = if (isAccentSelected) tokens.accentFill else tokens.glass,
                                 border = BorderStroke(0.75.dp, if (isAccentSelected) swatchColor else tokens.border),
                                 tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(accentShape)
                                     .onGloballyPositioned { accentCoords = it }
                                     .pointerInput(accentOpt) {
                                         awaitEachGesture {
@@ -3083,7 +3162,7 @@ private fun StudioStylePage(
                     .verticalScroll(rememberScrollState()),
             ) {
                 StudioSectionHeader(
-                    eyebrow = "VISUAL FINISH",
+                    eyebrow = stringResource(R.string.onboard_eyebrow_visual_finish).uppercase(),
                     title = stringResource(R.string.onboard_style_title),
                     subtitle = stringResource(R.string.onboard_style_sub),
                     centered = false,
@@ -3106,7 +3185,7 @@ private fun StudioStylePage(
             verticalArrangement = Arrangement.Center,
         ) {
             StudioSectionHeader(
-                eyebrow = "VISUAL FINISH",
+                eyebrow = stringResource(R.string.onboard_eyebrow_visual_finish).uppercase(),
                 title = stringResource(R.string.onboard_style_title),
                 subtitle = stringResource(R.string.onboard_style_sub),
             )
@@ -3167,24 +3246,29 @@ private fun StudioPermissionsPage(
     }
 
     val refreshChip: @Composable (Modifier) -> Unit = { mod ->
+        val refreshShape = RoundedCornerShape(10.dp)
         Surface(
             onClick = onRefreshPermissions,
-            shape = RoundedCornerShape(10.dp),
+            shape = refreshShape,
             color = Color.Transparent,
             border = BorderStroke(0.5.dp, tokens.accent.copy(alpha = 0.5f)),
             tonalElevation = 0.dp,
-            modifier = mod,
+            modifier = mod
+                .heightIn(min = 40.dp)
+                .clip(refreshShape),
         ) {
-            Text(
-                text = stringResource(R.string.onboard_check_again).uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
-                ),
-                color = tokens.accent,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.onboard_check_again).uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                    ),
+                    color = tokens.accent,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
         }
     }
 
@@ -3201,7 +3285,7 @@ private fun StudioPermissionsPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 StudioSectionHeader(
-                    eyebrow = "DEVICE LINK",
+                    eyebrow = stringResource(R.string.onboard_eyebrow_device_link).uppercase(),
                     title = stringResource(R.string.onboard_setup_title),
                     subtitle = stringResource(R.string.onboard_setup_sub),
                     centered = false,
@@ -3227,7 +3311,7 @@ private fun StudioPermissionsPage(
             verticalArrangement = Arrangement.Center,
         ) {
             StudioSectionHeader(
-                eyebrow = "DEVICE LINK",
+                eyebrow = stringResource(R.string.onboard_eyebrow_device_link).uppercase(),
                 title = stringResource(R.string.onboard_setup_title),
                 subtitle = stringResource(R.string.onboard_setup_sub),
             )
@@ -3254,6 +3338,7 @@ private fun StudioPermRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = !granted, onClick = onAction)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3288,22 +3373,25 @@ private fun StudioPermRow(
                 color = tokens.accent,
             )
         } else {
+            val actionShape = RoundedCornerShape(10.dp)
             Surface(
-                onClick = onAction,
-                shape = RoundedCornerShape(10.dp),
+                shape = actionShape,
                 color = tokens.glass,
                 border = BorderStroke(0.75.dp, tokens.border),
                 tonalElevation = 0.dp,
+                modifier = Modifier.heightIn(min = 36.dp),
             ) {
-                Text(
-                    text = actionLabel.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = tokens.accent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = actionLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = tokens.accent,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -3382,7 +3470,7 @@ private fun StudioReadyPage(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "CALIBRATION COMPLETE",
+                    text = stringResource(R.string.onboard_eyebrow_ready).uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.SemiBold,
@@ -3427,7 +3515,7 @@ private fun StudioReadyPage(
             Spacer(Modifier.height(if (isCompactHeight) 16.dp else 26.dp))
 
             Text(
-                text = "CALIBRATION COMPLETE",
+                text = stringResource(R.string.onboard_eyebrow_ready).uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.SemiBold,

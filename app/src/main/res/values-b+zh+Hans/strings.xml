@@ -51,7 +51,6 @@
     <string name="status_connected_protocol">已连接 · %1$s</string>
     <string name="status_live_demo">实时演示 · %1$s</string>
     <string name="status_simulated_preview">模拟预览</string>
-    <string name="status_syncing">同步中</string>
     <string name="status_ready">就绪</string>
     <string name="status_demo">演示</string>
     <string name="status_usb_c">USB-C</string>
@@ -96,12 +95,12 @@
     <string name="filter_slow_pc_title">慢速滚降 · 相位补偿</string>
     <string name="filter_slow_pc_desc">通透中性，呈现准确监听风格</string>
     <string name="filter_nos_title">非过采样 (NOS)</string>
-    <string name="filter_nos_desc">原生直出转换，保留原始瞬态细节</string>
+    <string name="filter_nos_desc">跳过数字过采样，直接还原音频信号</string>
 
     <string name="led_always_on">常亮</string>
-    <string name="led_always_on_desc">指示灯保持常亮</string>
-    <string name="led_auto_on">重新通电亮起</string>
-    <string name="led_auto_on_desc">当前关闭，下次插拔通电后恢复亮起</string>
+    <string name="led_always_on_desc">指示灯保持开启</string>
+    <string name="led_auto_on">重新连接时亮起</string>
+    <string name="led_auto_on_desc">当前关闭，下次连接后自动开启</string>
     <string name="led_always_off">常灭</string>
     <string name="led_always_off_desc">指示灯保持关闭</string>
 
@@ -142,7 +141,6 @@
     <string name="usb_permission_needed_sub">已通过 USB-C 连接。授予权限后即可调节均衡器与硬件设置。</string>
     <string name="usb_grant_access">授予 USB 权限</string>
     <string name="popup_usb_access_needed">USB-C · 需要授权</string>
-    <string name="popup_grant_access_short">授予权限</string>
     <string name="nearby_status_ready_to_pair">附近设备 · 等待配对</string>
     <string name="nearby_status_ready_to_connect">附近设备 · 可连接</string>
     <string name="nearby_status_pairing">配对中…</string>
@@ -151,12 +149,10 @@
     <string name="nearby_action_connect">连接</string>
     <string name="nearby_action_try_again">重试</string>
     <string name="notif_channel_firmware">固件更新通知</string>
-    <string name="notif_fw_subtext">固件更新</string>
     <string name="notif_fw_update_title">发现新版本固件</string>
     <string name="notif_fw_compact_body">发现新固件（v%1$s → v%2$s）</string>
     <string name="notif_fw_footer">在 Moondrop Link 中更新</string>
     <string name="notif_fw_action_open_official">打开 Moondrop Link</string>
-    <string name="notif_fw_update_body">%1$s 已有新固件 v%2$s（当前：v%3$s），请在 Moondrop Link 中更新。</string>
     <string name="snackbar_connect_preview_popup">请先连接水月雨设备以预览弹窗</string>
 
     <string name="device_noise_control">降噪控制</string>
@@ -165,7 +161,7 @@
     <string name="device_spatial_audio">空间音频</string>
     <string name="device_head_tracking">头部追踪</string>
     <string name="device_indicator_led">指示灯</string>
-    <string name="device_indicator_led_sub">开关耳机状态指示灯</string>
+    <string name="device_indicator_led_sub">开关状态指示灯</string>
 
     <!-- Empty Device State -->
     <string name="empty_device_title">连接你的水月雨设备</string>
@@ -264,51 +260,47 @@
     <string name="dual_device_tile_title">双设备连接</string>
     <string name="dual_device_connected_count">已连接 %1$d 台设备</string>
     <string name="dual_device_sub_enabled">同时连接两台蓝牙设备</string>
-    <string name="dual_device_single_mode">单设备模式</string>
-    <string name="dual_device_sub_off">在两台设备间无缝切换，无需重新配对</string>
+    <string name="dual_device_sub_off">在两台设备间切换，无需重新配对</string>
     <string name="dual_device_connected_hosts">已连接设备</string>
     <string name="cd_refresh_hosts">刷新已连接设备</string>
     <string name="dual_device_this_host">本机 · 已连接</string>
     <string name="dual_device_secondary_host">第二台设备 · 已连接</string>
-    <string name="dual_device_current">当前</string>
-    <string name="dual_device_timeout_label">自动断开双连接超时时间</string>
+    <string name="dual_device_timeout_label">空闲设备自动断开时间</string>
     <string name="timeout_min">%1$d 分钟</string>
 
     <!-- USB DAC Controls -->
     <string name="usb_hw_volume">硬件音量</string>
-    <string name="usb_hw_volume_sub">独立 DAC 硬件音量控制（0–100）</string>
+    <string name="usb_hw_volume_sub">DAC 硬件音量（0–100）</string>
     <string name="cd_lower_hw_vol">降低硬件音量</string>
     <string name="cd_raise_hw_vol">提高硬件音量</string>
     <string name="usb_amp_mode">耳放工作模式</string>
-    <string name="usb_amp_class_h_desc">高能效模式</string>
-    <string name="usb_amp_class_ab_desc">纯线性甲乙类</string>
     <string name="usb_dac_led">DAC 指示灯</string>
-    <string name="usb_dac_led_on">状态指示灯已点亮</string>
-    <string name="usb_dac_led_off">状态指示灯已关闭</string>
+    <string name="usb_dac_led_on">指示灯已开启</string>
+    <string name="usb_dac_led_off">指示灯已关闭</string>
     <string name="usb_mic_gain">麦克风增益</string>
-    <string name="usb_mic_gain_sub">硬件 ADC 麦克风增益 · 自动写入闪存</string>
+    <string name="usb_mic_gain_sub">硬件麦克风增益 · 保存到设备</string>
     <string name="usb_mic_enc">麦克风通话降噪 (ENC)</string>
     <string name="usb_mic_enc_on">通话与语音聊天时生效</string>
     <string name="usb_mic_enc_off">抑制周围环境杂音</string>
     <string name="usb_mic_monitor">麦克风监听（耳返）</string>
     <string name="usb_mic_monitor_on">实时麦克风监听已开启</string>
-    <string name="usb_mic_monitor_off">在耳机中实时监听自己的声音</string>
+    <string name="usb_mic_monitor_off">说话时实时听到自己的声音</string>
     <string name="usb_factory_reset_dialog_title">恢复 DAC 出厂设置？</string>
-    <string name="usb_factory_reset_dialog_body">将 %1$s 恢复为出厂默认状态（清除已保存的 PEQ、增益、滤波与设置）。确认前请先调低音量。</string>
+    <string name="usb_factory_reset_dialog_body">将 %1$s 恢复为出厂默认状态（清除已保存的 EQ、增益、滤波与设置）。确认前请先调低音量。</string>
     <string name="usb_eq_post_gain">EQ 后级增益补偿</string>
-    <string name="usb_eq_post_gain_value">+%1$s dB 动态余量补偿</string>
+    <string name="usb_eq_post_gain_value">+%1$s dB 输出增益</string>
     <string name="usb_factory_reset">恢复出厂设置</string>
-    <string name="usb_factory_reset_sub">将 DAC 闪存与 DSP 参数恢复至默认</string>
+    <string name="usb_factory_reset_sub">将 EQ 和 DAC 设置恢复为默认</string>
     <string name="usb_dac_filter">DAC 数字滤波器</string>
     <string name="usb_channel_balance">声道平衡</string>
-    <string name="usb_balance_left">偏左 +%1$d（右声道衰减）</string>
-    <string name="usb_balance_right">偏右 +%1$d（左声道衰减）</string>
+    <string name="usb_balance_left">偏左 +%1$d（右声道减弱）</string>
+    <string name="usb_balance_right">偏右 +%1$d（左声道减弱）</string>
     <string name="usb_balance_center">居中 (0 dB)</string>
     <string name="usb_balance_center_btn">居中</string>
 
     <!-- Settings Tab & Appearance & Language -->
     <string name="settings_finish_setup">完成初始化权限</string>
-    <string name="settings_finish_setup_desc">授予缺少的权限，以便 MoonPair 连接耳机并显示连接弹窗。</string>
+    <string name="settings_finish_setup_desc">授予缺少的权限，以便 MoonPair 连接你的设备并显示连接弹窗。</string>
     <string name="settings_allow_bluetooth">允许蓝牙</string>
     <string name="settings_allow_overlay">允许悬浮窗</string>
     <string name="settings_bg_restricted_title">后台运行受限</string>
@@ -326,11 +318,11 @@
     <string name="theme_expressive_label">Material 表现力</string>
     <string name="theme_expressive_sub">原生 Android 动态取色与灵动几何造型</string>
     <string name="theme_studio_label">声学工作室</string>
-    <string name="theme_studio_sub">精密 Hi-Fi 深灰面板、柔和氛围光晕</string>
+    <string name="theme_studio_sub">深灰 Hi-Fi 面板与细腻金属点缀</string>
     <string name="theme_monolith_label">极简工业</string>
-    <string name="theme_monolith_sub">黑白工业风、点阵字体与绯红点缀</string>
+    <string name="theme_monolith_sub">黑白工业风、点阵字体与红色点缀</string>
     <string name="theme_hyperos_label">澎湃 OS</string>
-    <string name="theme_hyperos_sub">平滑超椭圆卡片、澎湃蓝与 Miuix 弹性动效</string>
+    <string name="theme_hyperos_sub">平滑超椭圆卡片、蓝色点缀与弹性动效</string>
     <string name="theme_accent_champagne">香槟金</string>
     <string name="theme_accent_cyan">星际青</string>
     <string name="theme_mode_label">深浅色模式</string>
@@ -341,8 +333,10 @@
     <string name="theme_amoled_sub_dark">在深色模式下使用纯黑背景</string>
     <string name="theme_amoled_sub_light">切换至深色模式后可用</string>
     <string name="theme_floating_bar_title">悬浮底栏</string>
-    <string name="theme_floating_bar_sub">开启可拖动的液态玻璃悬浮底栏，关闭则使用原生 Miuix 固定底栏</string>
+    <string name="theme_floating_bar_sub">使用可拖动的液态玻璃悬浮底栏，关闭则使用固定底栏</string>
     <string name="theme_floating_bar_sub_legacy">需要 Android 13 或更高版本</string>
+    <string name="theme_lite_visuals_title">轻量视觉模式</string>
+    <string name="theme_lite_visuals_sub">关闭实时玻璃模糊和复杂动效，老机型滑动更流畅</string>
 
     <string name="theme_custom_colors_title">自定义配色</string>
     <string name="theme_custom_colors_sub">启用莫奈动态取色、调色板风格与色彩规范</string>
@@ -380,7 +374,7 @@
     <string name="settings_popup_hide_lock">锁屏时隐藏</string>
     <string name="settings_popup_hide_land">横屏时隐藏</string>
     <string name="settings_bg_monitor">后台监听服务</string>
-    <string name="settings_bg_monitor_sub">实时监听耳机连接与断开事件</string>
+    <string name="settings_bg_monitor_sub">实时监听设备连接与断开事件</string>
     <string name="settings_notif_controls">通知栏快捷控制</string>
     <string name="settings_notif_controls_sub">在通知栏显示电量与降噪快捷按钮</string>
     <string name="settings_per_app_title">按应用自动切换配置</string>
@@ -424,14 +418,16 @@
     <string name="eq_peq_requires_fw">需要固件 v%1$s 或更高版本</string>
     <string name="cd_open_sound_studio">打开声学工作室</string>
     <string name="eq_pref_test_title">听感偏好盲测</string>
-    <string name="eq_pref_test_sub">5 步听感盲测（EQ1–EQ12）</string>
+    <string name="eq_pref_test_sub">6 轮等响度 A/B 盲听测试</string>
     <string name="eq_pref_test_locked_sub">连接设备后即可开始听感盲测</string>
     <string name="cd_start_pref_test">开始听感偏好测试</string>
     <string name="cd_connect_to_unlock">连接设备后解锁</string>
     <string name="eq_usb_hw_dsp_title">%1$s 硬件 DSP</string>
-    <string name="eq_usb_hw_dsp_sub">%1$d 段 %2$s PEQ · 点击应用后写入 DAC 闪存</string>
+    <string name="eq_usb_hw_dsp_sub">%1$d 段 %2$s EQ · 点击应用后保存到 DAC</string>
     <string name="eq_reset_flat">重置平直</string>
     <string name="eq_hw_slot">硬件槽位 %1$d</string>
+    <string name="eq_synopsys_slot_custom">自定义（可写入）</string>
+    <string name="eq_synopsys_slot_factory">出厂预设 %1$d</string>
     <string name="eq_built_in_tunings">内置调音</string>
     <string name="eq_preset_reference">参考</string>
     <string name="eq_preset_basshead">低音增强</string>
@@ -488,8 +484,11 @@
     <string name="studio_dock_apply">应用</string>
     <string name="studio_save_preset_title">保存音效预设</string>
     <string name="studio_preset_name_label">预设名称</string>
-    <string name="studio_status_adapted">已适配 %1$s（%2$d 至 %3$d 段）</string>
+    <string name="studio_status_adapted">已加载 %1$s（%2$d → %3$d 段）</string>
     <string name="studio_status_loaded">已加载 %1$s</string>
+    <string name="studio_status_imported_exact">已导入 %1$d 段</string>
+    <string name="studio_status_imported_downsampled">已导入 %1$d 段，已适配至本设备 %2$d 段</string>
+    <string name="studio_status_imported_partial">已导入 %1$d / %2$d 段</string>
     <string name="studio_live_badge">实时</string>
     <string name="studio_target_subtitle">目标：%1$s</string>
     <string name="studio_preamp_subtitle">前置增益 %1$s · %2$d 段</string>
@@ -519,26 +518,26 @@
     <string name="eq_source_builtin">内置</string>
     <string name="eq_file_too_large">文件超过 %1$d KB 限制</string>
     <string name="eq_no_file_picker">未找到文件选择器</string>
-    <string name="eq_output_stream_error">无法打开输出流</string>
+    <string name="eq_output_stream_error">无法保存文件</string>
     <string name="pref_step_short">第 %1$d/%2$d 步</string>
     <string name="pref_stage_mono">阶段 0%1$d / 0%2$d</string>
-    <string name="studio_apply_usb_title">写入 %1$s 闪存？</string>
-    <string name="studio_apply_bt_title">保存到耳机？</string>
-    <string name="studio_apply_usb_body">将当前 %1$d 段 %2$s 均衡器（前置增益 %3$s）写入 %4$s 闪存，拔出后依然保留。</string>
-    <string name="studio_apply_bt_body">将当前 %1$d 段均衡器（自动前置增益 %2$s）保存到耳机。写入期间音频可能会短暂中断。</string>
+    <string name="studio_apply_usb_title">保存到 %1$s？</string>
+    <string name="studio_apply_bt_title">保存到设备？</string>
+    <string name="studio_apply_usb_body">将当前 %1$d 段 %2$s EQ（前级增益 %3$s）保存到 %4$s，拔出后依然保留。</string>
+    <string name="studio_apply_bt_body">将当前 %1$d 段 EQ（自动前级增益 %2$s）保存到设备。音频可能会短暂中断。</string>
 
     <string name="studio_guide_1_title">推子与精确数值输入</string>
     <string name="studio_guide_1_sub">硬件实时试听</string>
     <string name="studio_guide_1_body">上下拖动任意竖向推子即可边听边调增益。点击任意增益、频率或 Q 值标签可直接键入精确数值，自动前置增益可有效防止削波失真。</string>
     <string name="studio_guide_2_title">滤波器类型</string>
-    <string name="studio_guide_2_sub">峰值、低架与高架</string>
-    <string name="studio_guide_2_body">峰值滤波 (PK) 针对中心频率附近局部增减；低架 (LSQ) 与高架 (HSQ) 则整体抬升或衰减该频点以下的全部低频或以上的全部高频。</string>
+    <string name="studio_guide_2_sub">峰值、搁架与高低通滤波器</string>
+    <string name="studio_guide_2_body">峰值滤波 (PK) 针对中心频率附近局部增减；低架 (LSQ) 与高架 (HSQ) 整体抬升或衰减该频点以下的低频或以上的高频。部分 USB 解码耳放还支持低通与高通滤波器。</string>
     <string name="studio_guide_3_title">频率与 Q 值</string>
     <string name="studio_guide_3_sub">控制频段位置与影响宽度</string>
     <string name="studio_guide_3_body">20–250 Hz 决定低频量感，250 Hz–4 kHz 塑造人声与中频厚度，4–20 kHz 控制高频细节。Q 值越大影响范围越窄，越小则过渡越平缓。</string>
     <string name="studio_guide_4_title">AutoEQ 与 Squiglink</string>
     <string name="studio_guide_4_sub">一键拟合目标曲线或导入 .txt</string>
-    <string name="studio_guide_4_body">从目标曲线库选择目标后点击 AutoEQ 即可自动拟合各频段；或点击右上角导入按钮粘贴/打开 Equalizer APO / Squiglink .txt 文件。</string>
+    <string name="studio_guide_4_body">从目标曲线库选择目标后点击 AutoEQ 即可自动拟合各频段；或打开右上角「工作室工具」导入或导出 Equalizer APO / Squiglink .txt 文件。</string>
 
     <string name="studio_import_file_empty">所选文件为空</string>
     <string name="studio_import_no_valid_in_file">文件中未找到有效的 Equalizer APO 滤波器行</string>
@@ -564,12 +563,9 @@
     <string name="studio_range_q">范围：0.20 至 12.00</string>
 
     <!-- Audio Preference Test -->
-    <string name="pref_test_step1_body">先播放一首你熟悉的音乐，然后点击「下一步」开始听感盲测。</string>
     <string name="pref_test_next_step">下一步</string>
     <string name="pref_test_prev_step">上一步</string>
-    <string name="pref_test_compare_body">边听音乐边对比各个选项，选出最顺耳的一项。切换时音频可能会短暂暂停。</string>
     <string name="pref_test_done_body">你的专属听感配置已生成，随时可以保存。</string>
-    <string name="cd_completed">已完成</string>
 
     <!-- Onboarding -->
     <string name="onboard_welcome_title">欢迎使用 MoonPair</string>
@@ -621,6 +617,23 @@
     <string name="about_credit_autoeq">开源耳机频响与目标曲线库（MIT）</string>
     <string name="about_credit_materialkolor">动态 Material 色彩与调色板引擎（MIT）</string>
     <string name="about_section_developer">开发者</string>
+    <string name="about_section_help">帮助</string>
+    <string name="about_faq_title">常见问题</string>
+    <string name="about_faq_sub">关于 EQ、USB 解码耳放、耳机架与权限的说明</string>
+    <string name="about_faq_q1">为什么不能在 MoonPair 里升级固件？</string>
+    <string name="about_faq_a1">用非官方工具刷写固件有变砖风险。检测到新固件时 MoonPair 会提醒你，并可以直接跳转到 Moondrop Link 安全升级。</string>
+    <string name="about_faq_q2">为什么我的设备上少了某些开关或功能？</string>
+    <string name="about_faq_a2">MoonPair 只显示当前硬件和固件真正支持的功能。比如纯硬件解码耳放没有内置 EQ，部分 USB 设备也没有独立的增益档位或多余的 EQ 槽位。</string>
+    <string name="about_faq_q3">为什么拔掉重新插上后，刚才调的 EQ 没保存？</string>
+    <string name="about_faq_a3">声学工作室里的实时试听、耳机架切换和按应用规则都是临时生效的，这样可以避免反复擦写损耗 DAC 存储。想永久保存某条曲线，请在声学工作室里点击「应用」。</string>
+    <string name="about_faq_q4">耳机架是干什么用的？为什么切换时音量会变小？</string>
+    <string name="about_faq_a4">耳机架可以帮你给每副插在 USB 耳放上的有线耳机单独保存一套配置。如果你设了音量上限，切到这副耳机时如果当前音量超限，就会自动调低以保护听力，但绝不会自动调大音量。</string>
+    <string name="about_faq_q5">声学工作室里的 A、B 和「关」怎么用？</string>
+    <string name="about_faq_a5">A 和 B 各自保存一条曲线，方便你改完一条后随时来回对比；「关」会播放设备原始无 EQ 的声音作为参考，不会改动 A 或 B。不点「应用」直接返回时，会自动恢复之前的预设。</string>
+    <string name="about_faq_q6">听感偏好盲测是怎么测的？</string>
+    <string name="about_faq_a6">测试分 6 轮快速 A/B 盲听，依次覆盖低频、温暖度、人声和高频。每轮都会自动对齐两个方案的响度，避免因为某一边更大声而影响判断。</string>
+    <string name="about_faq_q7">为什么后台弹窗或按应用自动切换有时不触发？</string>
+    <string name="about_faq_a7">系统省电策略经常会限制后台应用。请在系统设置里把 MoonPair 的电池用量设为「无限制」，并确认已开启悬浮窗（用于连接弹窗）和使用情况访问（用于按应用切换）。</string>
     <string name="about_section_credits">致谢</string>
     <string name="about_credits_accordion_title">开源项目与协议致谢</string>
     <string name="about_credits_accordion_sub">共 %1$d 项协议参考与开源库</string>
@@ -660,10 +673,8 @@
     <string name="adv_section_gaia">GAIA 协议覆盖</string>
     <string name="adv_section_simulator">设备模拟器</string>
     <string name="adv_sim_bt_title">模拟蓝牙音频设备</string>
-    <string name="adv_sim_echoa_title">模拟 MOONDROP Echo-A</string>
-    <string name="adv_sim_echoa_sub">USB-C WalkPlay Scheme 11（8 段 96 kHz PEQ、麦克风增益、ENC 与耳返）</string>
     <string name="adv_sim_usb_title">模拟官方 USB-C 解码耳放</string>
-    <string name="adv_sim_usb_sub">Comture、SPV、Jiu 与 Synopsys 系列解码耳放及 DSP 线材</string>
+    <string name="adv_sim_usb_sub">Echo-A、Comture、SPV、Jiu 与 Synopsys 系列解码耳放及 DSP 线材</string>
     <string name="adv_sim_empty_title">模拟无设备状态</string>
     <string name="adv_sim_empty_sub">隐藏所有已配对和模拟设备，用于预览空设备界面</string>
     <string name="adv_section_diagnostics">诊断</string>
@@ -672,7 +683,7 @@
     <string name="per_app_enable_title">启用按应用自动配置</string>
     <string name="per_app_enable_sub">打开指定应用时自动切换降噪或 EQ，息屏时自动暂停检测。</string>
     <string name="per_app_usage_title">需要「使用情况访问」权限</string>
-    <string name="per_app_usage_body">Android 需要使用情况访问权限来识别前台应用。本功能不使用无障碍服务，且 EQ 切换仅在 RAM 中实时生效，不会损耗 DAC 闪存。</string>
+    <string name="per_app_usage_body">Android 需要使用情况访问权限来识别前台应用。本功能不使用无障碍服务，且 EQ 切换仅临时生效，不会损耗 DAC 存储。</string>
     <string name="per_app_grant_usage">授予使用情况访问权限</string>
     <string name="per_app_empty_title">暂无应用规则</string>
     <string name="per_app_empty_body">点击「添加应用规则」，为常用应用自动切换降噪模式或均衡器。</string>
@@ -682,13 +693,12 @@
     <string name="per_app_deleted_preset">预设已删除</string>
     <string name="per_app_revert_exit">退出时恢复</string>
     <string name="per_app_sticky">持续生效</string>
-    <string name="cd_edit_rule">编辑规则</string>
     <string name="cd_delete_rule">删除规则</string>
     <string name="per_app_choose_app">选择应用</string>
     <string name="per_app_search_hint">搜索应用（音乐、地图、游戏…）</string>
     <string name="per_app_keep">保持不变</string>
-    <string name="per_app_noise_section">降噪控制（蓝牙耳机）</string>
-    <string name="per_app_eq_section">已保存 PEQ 预设（实时 RAM）</string>
+    <string name="per_app_noise_section">降噪控制（蓝牙）</string>
+    <string name="per_app_eq_section">已保存 EQ 预设（临时生效）</string>
     <string name="per_app_eq_empty_hint">请先在声学工作室保存预设，再绑定到应用规则。</string>
     <string name="per_app_eq_no_change">不更改 EQ</string>
     <string name="per_app_revert_title">离开应用时恢复原状</string>
@@ -706,10 +716,10 @@
     <string name="tile_save_preset_first">请先保存预设</string>
     <string name="tile_preset_count">%1$d 条预设</string>
 
-    <string name="notif_channel_status">耳机状态与快捷控制</string>
-    <string name="notif_channel_popup">耳机连接通知</string>
+    <string name="notif_channel_status">设备状态与快捷控制</string>
+    <string name="notif_channel_popup">设备连接通知</string>
     <string name="notif_ready_title">MoonPair 已就绪</string>
-    <string name="notif_ready_sub">正在监听水月雨耳机连接</string>
+    <string name="notif_ready_sub">正在监听水月雨设备连接</string>
     <string name="notif_vol_short">音量 %1$s</string>
     <string name="notif_gain_unknown">增益 --</string>
     <string name="notif_battery_lr">左 %1$d%% · 右 %2$d%%</string>
@@ -726,13 +736,175 @@
     <string name="fb_reconnecting">正在重新连接到 %1$s…</string>
     <string name="fb_control_link_failed">无法同步 %1$s</string>
     <string name="fb_device_not_connected">%1$s 未连接</string>
-    <string name="fb_usb_host_unavailable">USB 主机服务不可用</string>
+    <string name="fb_usb_host_unavailable">此手机不支持 USB 音频服务</string>
     <string name="fb_usb_unsupported">不支持的 USB 设备</string>
     <string name="fb_usb_tap_reconnect_perm">请点击「重连 USB」以授予 %1$s 访问权限</string>
     <string name="fb_usb_connected">已连接到 %1$s</string>
-    <string name="fb_usb_open_failed">无法打开 %1$s 的 USB 接口</string>
+    <string name="fb_usb_open_failed">无法通过 USB 连接到 %1$s</string>
     <string name="fb_demo_reset_done">演示恢复出厂设置已完成</string>
-    <string name="fb_spv_not_connected">未连接 SPV USB 设备</string>
+    <string name="fb_spv_not_connected">USB 解码耳放未连接</string>
     <string name="fb_factory_reset_ok">已恢复出厂默认设置</string>
     <string name="fb_factory_reset_failed">恢复出厂设置失败</string>
+
+    <!-- Honest Studio Engine & Binary A/B Blind Phoropter -->
+    <string name="studio_no_hw_preamp_subtitle">无前级 · %1$d 段 EQ</string>
+    <string name="studio_preamp_auto">自动 %1$s</string>
+    <string name="studio_preamp_manual">手动 %1$s</string>
+    <string name="studio_preamp_clipping">削波 %1$s</string>
+    <string name="studio_preamp_dialog_title">前级增益</string>
+    <string name="studio_preamp_auto_mode">自动防削波</string>
+    <string name="studio_preamp_manual_mode">手动调节</string>
+    <string name="studio_preamp_clipping_warn">峰值增益（%1$s）超过 0 dB，可能出现破音。</string>
+    <string name="studio_slot_a">A</string>
+    <string name="studio_slot_b">B</string>
+    <string name="studio_slot_bypass">直通</string>
+    <string name="studio_slot_off">关</string>
+    <string name="studio_copy_to_b">复制到 B</string>
+    <string name="studio_copy_to_a">复制到 A</string>
+    <string name="studio_reset_flat">重置平直</string>
+    <string name="studio_tools_title">工作室工具</string>
+    <string name="studio_tools_history">对比与历史</string>
+    <string name="studio_tools_band">频段 %1$d</string>
+    <string name="studio_tools_files">设置与文件</string>
+    <string name="studio_readonly_pill">只读 · 复制编辑</string>
+    <string name="studio_undo">撤销</string>
+    <string name="studio_redo">重做</string>
+    <string name="studio_band_lock">锁定频段</string>
+    <string name="studio_band_mute">静音频段</string>
+    <string name="studio_rmse_badge">拟合 %1$.2f dB</string>
+    <string name="pref_phoropter_intro">6 轮快速 A/B 盲听，覆盖低频、温暖度、人声和高频。每轮自动对齐响度，不会因为更大声而误判。</string>
+    <string name="pref_phoropter_round_sub">第 %1$d / %2$d 轮 · %3$s</string>
+    <string name="pref_phoropter_opt_1">方案 1</string>
+    <string name="pref_phoropter_opt_2">方案 2</string>
+    <string name="pref_phoropter_axis_sub_bass">极低频</string>
+    <string name="pref_phoropter_axis_warmth">温暖度</string>
+    <string name="pref_phoropter_axis_vocals">人声</string>
+    <string name="pref_phoropter_axis_treble">高频</string>
+    <string name="pref_phoropter_pick_hint">分别听听两个方案，选出更顺耳的一个。</string>
+    <string name="pref_phoropter_name_label">预设名称</string>
+    <string name="pref_summary_bass_full">饱满低频</string>
+    <string name="pref_summary_bass_lean">克制低频</string>
+    <string name="pref_summary_bass_balanced">均衡低频</string>
+    <string name="pref_summary_mids_forward">突出人声</string>
+    <string name="pref_summary_mids_relaxed">柔和人声</string>
+    <string name="pref_summary_mids_neutral">自然中频</string>
+    <string name="pref_summary_treble_airy">通透高频</string>
+    <string name="pref_summary_treble_smooth">顺滑高频</string>
+    <string name="pref_summary_treble_balanced">均衡高频</string>
+
+    <!-- USB NVRAM Vault & Safe Telemetry -->
+    <string name="eq_usb_slot_rename">重命名</string>
+    <string name="eq_usb_slot_rename_title">重命名槽位 %1$d</string>
+    <string name="eq_usb_slot_rename_hint">留空恢复默认</string>
+    <string name="eq_usb_restore_factory">恢复出厂</string>
+    <string name="eq_usb_restore_factory_toast">正在恢复槽位 %1$d 的出厂调音</string>
+    <string name="eq_usb_slot_matched_preset">匹配 %1$s</string>
+    <string name="eq_usb_vault_protected">已备份出厂调音</string>
+    <string name="anc_cycle_master_toggle">耳机降噪按键</string>
+    <string name="anc_cycle_master_sub">允许通过耳机触控或按键切换降噪模式</string>
+
+    <!-- Multi-IEM Gear Rack Virtual Rigs -->
+    <string name="gear_rack_title">耳机架</string>
+    <string name="gear_rack_empty_sub">为每副有线耳机保存专属配置</string>
+    <string name="gear_rack_empty_detail">为你接入 USB 耳放的每副有线耳机建一个配置。切换时只在内存中加载 EQ，并在音量超限时自动调低。</string>
+    <string name="gear_rack_sheet_sub">默认可在所有 USB 设备间通用，也可以单独绑定。</string>
+    <string name="gear_rack_add_short">添加</string>
+    <string name="gear_rack_manage">管理</string>
+    <string name="gear_rack_add_rig">添加有线耳机</string>
+    <string name="gear_rack_edit_rig">编辑配置</string>
+    <string name="gear_rack_edit">编辑</string>
+    <string name="gear_rack_delete">删除</string>
+    <string name="gear_rack_quick_switch">设备配置</string>
+    <string name="gear_rack_name_label">名称</string>
+    <string name="gear_rack_name_hint">Blessing 3、竹 II、HD600</string>
+    <string name="gear_rack_ff_iem">入耳式</string>
+    <string name="gear_rack_ff_headphone">头戴式</string>
+    <string name="gear_rack_ff_flathead">平头塞</string>
+    <string name="gear_rack_ff_custom">其他</string>
+    <string name="gear_rack_pin_dac_title">仅用于当前设备</string>
+    <string name="gear_rack_pin_dac_sub">关闭后可在任意 USB 耳放上使用</string>
+    <string name="gear_rack_scope_shared_short">通用</string>
+    <string name="gear_rack_scope_pinned_short">已绑定</string>
+    <string name="gear_rack_peq_label">EQ 预设</string>
+    <string name="gear_rack_none">无</string>
+    <string name="gear_rack_unchanged">保持</string>
+    <string name="gear_rack_safe_cap_title">音量上限</string>
+    <string name="gear_rack_safe_cap_hw_sub">硬件音量高于上限时自动调低，不会主动调大。</string>
+    <string name="gear_rack_safe_cap_media_sub">手机音量高于上限时自动调低，不会主动调大。</string>
+    <string name="gear_rack_safe_cap_value">上限：%1$d%%</string>
+
+    <!-- Zero-Flicker Scene Automation & Programmable QS Tiles -->
+    <string name="scene_playback_grace_title">播放时保持生效</string>
+    <string name="scene_playback_grace_sub">音乐仍在后台播放时，切换应用不重置降噪和 EQ</string>
+    <string name="scene_voice_call_title">通话时自动切换</string>
+    <string name="scene_voice_call_sub">语音通话时蓝牙切到通透，USB 开启麦克风监听</string>
+    <string name="scene_qs_section_title">快捷设置磁贴</string>
+    <string name="scene_qs_usb_action_label">USB 磁贴点击动作</string>
+    <string name="scene_qs_action_auto">自动</string>
+    <string name="scene_qs_action_gain">增益</string>
+    <string name="scene_qs_action_amp">耳放模式</string>
+    <string name="scene_qs_action_filter">DAC 滤波</string>
+    <string name="scene_qs_action_mic">麦克风监听</string>
+    <string name="scene_qs_action_rig">切换配置</string>
+    <string name="scene_qs_fav_ring_label">EQ 磁贴轮换的预设（不选则轮换全部）</string>
+    <string name="scene_scope_section">生效范围</string>
+    <string name="scene_scope_all">所有设备</string>
+    <string name="scene_scope_current_device">当前设备</string>
+    <string name="scene_scope_active_rig">当前耳机</string>
+    <string name="scene_eq_flat_bypass">平直</string>
+    <string name="scene_extra_actions">更多联动</string>
+
+    <!-- Offline QR Tuning Recipes & Custom FR Import -->
+    <string name="recipe_share_btn">分享二维码</string>
+    <string name="recipe_import_btn">导入二维码</string>
+    <string name="recipe_share_title">分享 EQ</string>
+    <string name="recipe_copy_uri">复制链接</string>
+    <string name="recipe_copied_toast">链接已复制</string>
+    <string name="recipe_share_link">分享</string>
+    <string name="recipe_import_title">导入 EQ</string>
+    <string name="recipe_import_hint">粘贴 moonpair://r1/… 链接，或从相册选择二维码截图。</string>
+    <string name="recipe_paste_label">配方链接</string>
+    <string name="recipe_pick_qr_image">从相册选择</string>
+    <string name="recipe_decode_btn">打开</string>
+    <string name="recipe_invalid_uri">这不是有效的 MoonPair EQ 链接。</string>
+    <string name="recipe_qr_decode_failed">未能从这张图片中识别出 MoonPair 二维码。</string>
+    <string name="recipe_rig_match_ok">与你的 %1$s 曲线一致。</string>
+    <string name="recipe_preview_ram">试听</string>
+    <string name="recipe_previewing_toast">正在试听 %1$s</string>
+    <string name="recipe_save_apply">保存并应用</string>
+    <string name="custom_fr_btn">自定义频响</string>
+    <string name="custom_fr_title">自定义频响曲线</string>
+    <string name="custom_fr_sub">为 %1$s 导入 Squiglink、REW 或 AutoEQ 的 .txt/.csv 文件，用于 AutoEQ 和曲线显示。</string>
+    <string name="custom_fr_rig_label">测试人工耳</string>
+    <string name="custom_fr_pick_file">选择文件</string>
+    <string name="custom_fr_clear">移除</string>
+    <string name="custom_fr_imported_toast">已载入 %1$d 个频点（%2$s）</string>
+    <string name="custom_fr_parse_failed">无法读取该文件，需要至少 10 个 10 Hz–24 kHz 之间的频点。</string>
+
+    <!-- UI Audit & Polish Strings -->
+    <string name="touch_reset_confirm_title">恢复默认触控？</string>
+    <string name="touch_reset_confirm_body">将耳机的点击与长按操作恢复为出厂默认设置。</string>
+    <string name="gear_rack_delete_confirm_title">删除 %1$s？</string>
+    <string name="gear_rack_delete_confirm_body">这会从耳机架中移除该配置，你的 EQ 预设不会被删除。</string>
+    <string name="gear_rack_summary_peq">EQ：%1$s</string>
+    <string name="gear_rack_summary_slot">槽位 #%1$d</string>
+    <string name="gear_rack_summary_cap">上限 %1$d%%</string>
+    <string name="cd_toggle_mute">切换静音</string>
+    <string name="cd_preset_actions">预设操作</string>
+    <string name="cd_library_more">预设库选项</string>
+    <string name="cd_decrease_post_gain">降低后级增益</string>
+    <string name="cd_increase_post_gain">提高后级增益</string>
+    <string name="cd_select_color_swatch">选择主题色 %1$d</string>
+    <string name="popup_device_case_cd">%1$s 充电盒</string>
+    <string name="amp_mode_class_ab">Class-AB</string>
+    <string name="amp_mode_class_h">Class-H</string>
+    <string name="onboard_eyebrow_capabilities">核心功能</string>
+    <string name="onboard_eyebrow_theme">界面外观</string>
+    <string name="onboard_eyebrow_access">权限设置</string>
+    <string name="onboard_eyebrow_step">第 %1$02d / %2$02d 步</string>
+    <string name="onboard_eyebrow_companion">水月雨伴侣</string>
+    <string name="onboard_eyebrow_sound_control">调音与控制</string>
+    <string name="onboard_eyebrow_visual_finish">界面风格</string>
+    <string name="onboard_eyebrow_device_link">权限设置</string>
+    <string name="onboard_eyebrow_ready">准备就绪</string>
 </resources>

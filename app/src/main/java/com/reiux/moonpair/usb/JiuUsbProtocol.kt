@@ -51,17 +51,10 @@ object JiuUsbProtocol {
         pkt: ByteArray,
         isStillConnected: () -> Boolean = { true },
     ): Boolean {
-        var consecutiveErrors = 0
         repeat(3) { attempt ->
             if (!isStillConnected()) return false
             val sent = conn.bulkTransfer(outEp, pkt, PACKET_LEN, TIMEOUT_MS)
             if (sent == PACKET_LEN) return true
-            if (sent < 0) {
-                consecutiveErrors++
-                if (consecutiveErrors >= 2) return false
-            } else {
-                consecutiveErrors = 0
-            }
             if (attempt < 2 && isStillConnected()) sleepQuietly(50L)
         }
         return false
@@ -82,16 +75,16 @@ object JiuUsbProtocol {
             val sent = conn.bulkTransfer(outEp, req, PACKET_LEN, TIMEOUT_MS)
             if (sent < 0) {
                 consecutiveErrors++
-                if (consecutiveErrors >= 2) return null
+                if (consecutiveErrors >= 5) return null
             } else if (sent == PACKET_LEN) {
                 if (!isStillConnected()) return null
                 val read = conn.bulkTransfer(inEp, rx, PACKET_LEN, TIMEOUT_MS)
                 if (read < 0) {
                     consecutiveErrors++
-                    if (consecutiveErrors >= 2) return null
+                    if (consecutiveErrors >= 5) return null
                 } else {
                     consecutiveErrors = 0
-                    if (read == PACKET_LEN && rx[0] == HEADER && rx[1] == reg && rx[5] == OP_READ) {
+                    if (read >= PACKET_LEN && rx[5] == OP_READ) {
                         return rx.copyOf()
                     }
                 }
@@ -99,7 +92,7 @@ object JiuUsbProtocol {
                 consecutiveErrors = 0
             }
             if (!isStillConnected()) return null
-            sleepQuietly(30L)
+            sleepQuietly(50L)
         }
         return null
     }
@@ -122,32 +115,25 @@ object JiuUsbProtocol {
         outEp: UsbEndpoint,
         isStillConnected: () -> Boolean = { true },
     ): PeEqCodec.Profile? {
-        val defaultBands = PeEqCodec.defaultPreviewProfile(5).bands
         val bands = ArrayList<PeEqCodec.Band>(5)
-        var anyOk = false
 
         for (i in 0 until 5) {
             if (!isStillConnected()) return null
             val gfReg = (0x26 + i * 2).toByte()
             val qReg = (0x27 + i * 2).toByte()
 
-            val gfRx = exchangeRead(conn, inEp, outEp, gfReg, isStillConnected)
+            val gfRx = exchangeRead(conn, inEp, outEp, gfReg, isStillConnected) ?: return null
             if (!isStillConnected()) return null
             sleepQuietly(50L)
             if (!isStillConnected()) return null
-            val qRx = exchangeRead(conn, inEp, outEp, qReg, isStillConnected)
+            val qRx = exchangeRead(conn, inEp, outEp, qReg, isStillConnected) ?: return null
             if (!isStillConnected()) return null
             sleepQuietly(50L)
 
-            val decoded = if (gfRx != null && qRx != null) decodeBand(gfRx, qRx) else null
-            if (decoded != null) {
-                anyOk = true
-                bands.add(decoded)
-            } else {
-                bands.add(defaultBands[i])
-            }
+            val decoded = decodeBand(gfRx, qRx) ?: return null
+            bands.add(decoded)
         }
-        return if (anyOk && isStillConnected()) PeEqCodec.Profile(preampDb = 0f, bands = bands) else null
+        return if (isStillConnected()) PeEqCodec.Profile(preampDb = 0f, bands = bands) else null
     }
 
     fun writeEqProfile(

@@ -368,7 +368,7 @@ private fun ExpressiveFastPairPopup(
     }
     val sheetColor = when (style) {
         AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerHigh
-        AppThemeStyle.HYPEROS -> if (tokens.isDark) Color(0xFF222224) else Color.White
+        AppThemeStyle.HYPEROS -> tokens.cardElevated
         AppThemeStyle.STUDIO, AppThemeStyle.MONOLITH -> tokens.cardElevated
     }
     val sheetBorder = when (style) {
@@ -562,6 +562,26 @@ private fun ExpressiveFastPairPopup(
                                         }
                                     }
 
+                                    if (state.isUsbDevice && state.isConnected) {
+                                        val popupCtx = androidx.compose.ui.platform.LocalContext.current
+                                        val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
+                                        val activeDacKey = remember(state.macAddress, state.deviceName) {
+                                            com.reiux.moonpair.usb.UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+                                        }
+                                        val availableRigs = remember(popupSettings.iemRigs, activeDacKey) {
+                                            com.reiux.moonpair.usb.RigSwitchPlanner.availableRigsForDac(popupSettings.iemRigs, activeDacKey)
+                                        }
+                                        if (availableRigs.isNotEmpty()) {
+                                            com.reiux.moonpair.ui.components.IemGearRackPopupChips(
+                                                rigs = availableRigs,
+                                                activeRigId = popupSettings.activeRigIdByDac[activeDacKey],
+                                                onSelectRig = { rig ->
+                                                    com.reiux.moonpair.usb.UsbEchoAClient.applyIemRig(popupCtx, rig)
+                                                },
+                                            )
+                                        }
+                                    }
+
                                     if (!state.isUsbDevice && state.supportedAncModes.isNotEmpty()) {
                                         val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
                                         val effectivePopupAnc = remember(
@@ -598,7 +618,7 @@ private fun ExpressiveFastPairPopup(
                                                 text = stringResource(R.string.usb_grant_access),
                                                 onClick = onGrantUsbAccess,
                                                 modifier = Modifier.fillMaxWidth(),
-                                                height = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp,
+                                                height = 48.dp,
                                             )
                                         }
                                     } else {
@@ -622,7 +642,7 @@ private fun ExpressiveFastPairPopup(
                                                     Text(stringResource(R.string.action_done))
                                                 }
                                             } else {
-                                                val btnHeight = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp
+                                                val btnHeight = 48.dp
                                                 ThemedSecondaryButton(
                                                     text = stringResource(R.string.tab_settings),
                                                     onClick = onOpenApp,
@@ -903,7 +923,7 @@ private fun PopupProductHero(
             ) {
                 Image(
                     bitmap = caseBmp.asImageBitmap(),
-                    contentDescription = "${state.deviceName} Case",
+                    contentDescription = stringResource(R.string.popup_device_case_cd, state.deviceName),
                     contentScale = ContentScale.Fit,
                     colorFilter = artColorFilter,
                     modifier = Modifier
@@ -946,7 +966,7 @@ private fun NearbyPopupActionButtons(
         NearbyPairingPhase.CONNECTING -> stringResource(R.string.status_connecting)
         NearbyPairingPhase.FAILED -> stringResource(R.string.nearby_action_try_again)
     }
-    val btnHeight = if (style == AppThemeStyle.HYPEROS) 48.dp else 44.dp
+    val btnHeight = 48.dp
 
     if (nearbyState.phase == NearbyPairingPhase.FAILED) {
         Row(
@@ -1090,7 +1110,7 @@ private fun HyperOsFastPairPopupContent(
         if (!usbNeedsPermission && nearbyState == null) {
             MiuixIconButton(
                 onClick = onOpenApp,
-                modifier = btnMod.size(32.dp),
+                modifier = btnMod.size(44.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
@@ -1135,6 +1155,26 @@ private fun HyperOsFastPairPopupContent(
                         ThemedPopupStatsCapsule(state = state, isMonolith = false)
                     } else if (!hasSideBySideCase) {
                         HyperOsPopupBatterySection(state = state)
+                    }
+
+                    if (state.isUsbDevice && state.isConnected) {
+                        val popupCtx = androidx.compose.ui.platform.LocalContext.current
+                        val popupSettings by com.reiux.moonpair.prefs.AppPreferences.settings.collectAsState()
+                        val activeDacKey = remember(state.macAddress, state.deviceName) {
+                            com.reiux.moonpair.usb.UsbEchoAClient.currentStableDacKey() ?: state.macAddress
+                        }
+                        val availableRigs = remember(popupSettings.iemRigs, activeDacKey) {
+                            com.reiux.moonpair.usb.RigSwitchPlanner.availableRigsForDac(popupSettings.iemRigs, activeDacKey)
+                        }
+                        if (availableRigs.isNotEmpty()) {
+                            com.reiux.moonpair.ui.components.IemGearRackPopupChips(
+                                rigs = availableRigs,
+                                activeRigId = popupSettings.activeRigIdByDac[activeDacKey],
+                                onSelectRig = { rig ->
+                                    com.reiux.moonpair.usb.UsbEchoAClient.applyIemRig(popupCtx, rig)
+                                },
+                            )
+                        }
                     }
 
                     if (!state.isUsbDevice && effectivePopupAnc.isNotEmpty()) {
@@ -1224,7 +1264,7 @@ private fun HyperOsFastPairPopupContent(
                     ) {
                         Image(
                             bitmap = caseBmp.asImageBitmap(),
-                            contentDescription = "${state.deviceName} Case",
+                            contentDescription = stringResource(R.string.popup_device_case_cd, state.deviceName),
                             contentScale = ContentScale.Fit,
                             colorFilter = remember(state.deviceName, state.earbudColorCode, hyperDotsColorway) {
                                 earbudColorFilterFor(state.deviceName, state.earbudColorCode, hyperDotsColorway)
@@ -1397,6 +1437,7 @@ private fun HyperOsPopupBatterySection(
                             HyperOsInlineBatteryIndicator(
                                 label = "",
                                 percent = pct,
+                                isSideSlot = true,
                             )
                         }
                     }
@@ -1426,6 +1467,7 @@ private fun HyperOsInlineBatteryIndicator(
     label: String,
     percent: Int?,
     modifier: Modifier = Modifier,
+    isSideSlot: Boolean = false,
     labelMinWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
     percentMinWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
@@ -1488,9 +1530,9 @@ private fun HyperOsInlineBatteryIndicator(
                 val clamped = percent.coerceIn(0, 100)
                 if (clamped > 0) {
                     val fillColor = when {
-                        clamped >= 30 -> Color(0xFF34C759)
-                        clamped >= 15 -> Color(0xFFFF9500)
-                        else -> Color(0xFFF12522)
+                        clamped >= 30 -> tokens.batteryGood
+                        clamped >= 15 -> tokens.batteryWarn
+                        else -> tokens.batteryLow
                     }
                     val inset = strokeWidth + 1.dp.toPx()
                     val maxFillWidth = (bodyWidth - inset * 2f).coerceAtLeast(0f)
@@ -1507,7 +1549,7 @@ private fun HyperOsInlineBatteryIndicator(
                 }
             }
         }
-        val isSideOffline = percent == null && (label == stringResource(R.string.device_left) || label == stringResource(R.string.device_right) || label == stringResource(R.string.device_case))
+        val isSideOffline = percent == null && (isSideSlot || label == stringResource(R.string.device_left) || label == stringResource(R.string.device_right) || label == stringResource(R.string.device_case))
         Text(
             text = percent?.let { "${it.coerceIn(0, 100)}%" } ?: if (isSideOffline) stringResource(R.string.battery_offline) else "--",
             style = MaterialTheme.typography.bodySmall.copy(
@@ -1827,11 +1869,16 @@ private fun resolveNonBatteryStats(state: MoondropDeviceState): PopupMetricPair 
                 1 -> "Class-AB"
                 else -> "--"
             }
-            else -> stringResource(R.string.status_band_short, caps.bandCount)
+            caps.supportsHardwareEq && caps.bandCount > 0 -> stringResource(R.string.status_band_short, caps.bandCount)
+            else -> caps.sampleRateLabel
         }
-        val rightLabel = when (caps.gainStyle) {
-            UsbGainStyle.NONE -> stringResource(R.string.device_stat_sample_rate)
-            else -> stringResource(R.string.device_stat_gain)
+        val rightLabel = when {
+            caps.gainStyle != UsbGainStyle.NONE -> stringResource(R.string.device_stat_gain)
+            (caps.supportsVolume || caps.supportsAmpMode) && caps.supportsHardwareEq && caps.bandCount > 0 ->
+                stringResource(R.string.device_stat_dsp)
+            state.usbLiveSampleRateHz != null -> stringResource(R.string.device_stat_sample_rate)
+            caps.supportsHardwareEq -> stringResource(R.string.device_stat_dsp)
+            else -> stringResource(R.string.device_stat_sample_rate)
         }
         val rightVal = when (caps.gainStyle) {
             UsbGainStyle.TWO_STEP_LOW_HIGH -> when (state.usbOutputMode) {
@@ -1845,7 +1892,17 @@ private fun resolveNonBatteryStats(state: MoondropDeviceState): PopupMetricPair 
                 2 -> stringResource(R.string.gain_high)
                 else -> "--"
             }
-            UsbGainStyle.NONE -> caps.sampleRateLabel
+            UsbGainStyle.NONE -> when {
+                (caps.supportsVolume || caps.supportsAmpMode) && caps.supportsHardwareEq && caps.bandCount > 0 ->
+                    stringResource(R.string.status_band_eq, caps.bandCount)
+                state.usbLiveSampleRateHz != null -> {
+                    val hz = state.usbLiveSampleRateHz
+                    if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000f)} kHz"
+                }
+                caps.supportsHardwareEq && caps.sampleRateLabel.endsWith("kHz") ->
+                    "${caps.sampleRateLabel} DSP"
+                else -> caps.sampleRateLabel
+            }
         }
         return PopupMetricPair(leftLabel, leftVal, rightLabel, rightVal)
     }

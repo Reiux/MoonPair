@@ -16,6 +16,7 @@ import com.reiux.moonpair.bluetooth.PeEqCodec
 import com.reiux.moonpair.bluetooth.SquiglinkEqParser
 import com.reiux.moonpair.prefs.AppPreferences
 import com.reiux.moonpair.prefs.LocaleHelper
+import com.reiux.moonpair.usb.UsbEchoAClient
 
 /**
  * Quick Settings tile that cycles through your Cross-Device PEQ Library presets
@@ -69,22 +70,40 @@ class EqPresetTileService : TileService() {
             return
         }
 
-        val currentId = AppPreferences.settings.value.lastSavedPresetId
-        val curIdx = presets.indexOfFirst { it.id == currentId }
-        val nextPreset = presets[(curIdx + 1) % presets.size]
+        val settings = AppPreferences.settings.value
+        val deviceKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+        val currentId = settings.lastPresetIdByDevice[deviceKey] ?: settings.lastSavedPresetId
+        val nextStep = SceneAutomationEngine.nextEqTileStep(
+            savedPresets = presets,
+            favoritePresetIds = settings.qsFavoritePresetIds,
+            currentPresetId = currentId,
+            currentlyFlatBypass = currentId == FLAT_BYPASS_SENTINEL,
+        ) ?: return
         val targetBands = if (state.isUsbDevice) {
             state.usbCapabilities.bandCount.coerceAtLeast(5)
         } else {
             state.eqProfile.bands.size.coerceAtLeast(5)
         }
-        val adapted = SquiglinkEqParser.adaptProfileToBandCount(
-            PeEqCodec.Profile(nextPreset.preampDb, nextPreset.bands),
-            targetBands,
-        )
-        AppPreferences.setLastSavedPresetId(this, nextPreset.id)
-        // Use live RAM preview so toggling from Quick Settings is instant with zero flash wear
-        MoondropProtocolClient.previewEqProfile(adapted)
-        MoondropStateStore.log("Quick Settings EQ -> ${nextPreset.name} (${adapted.bands.size}-band)")
+        when (nextStep) {
+            is SceneAutomationEngine.EqTileStep.Preset -> {
+                val nextPreset = nextStep.preset
+                val adapted = SquiglinkEqParser.adaptProfileToBandCount(
+                    PeEqCodec.Profile(nextPreset.preampDb, nextPreset.bands),
+                    targetBands,
+                )
+                AppPreferences.setLastSavedPresetId(this, nextPreset.id)
+                AppPreferences.setLastPresetIdForDevice(this, deviceKey, nextPreset.id)
+                // Use live RAM preview so toggling from Quick Settings is instant with zero flash wear or cache clobbering
+                MoondropProtocolClient.previewEqProfile(adapted, persistToCache = false)
+                MoondropStateStore.log("Quick Settings EQ -> ${nextPreset.name} (${adapted.bands.size}-band)")
+            }
+            SceneAutomationEngine.EqTileStep.FlatBypass -> {
+                val flat = PeEqCodec.defaultPreviewProfile(targetBands)
+                AppPreferences.setLastPresetIdForDevice(this, deviceKey, FLAT_BYPASS_SENTINEL)
+                MoondropProtocolClient.previewEqProfile(flat, persistToCache = false)
+                MoondropStateStore.log("Quick Settings EQ -> Flat Bypass ($targetBands-band)")
+            }
+        }
         updateTile()
     }
 
@@ -125,18 +144,27 @@ class EqPresetTileService : TileService() {
             tile.label = getString(R.string.tile_eq_label)
             tile.setCompatSubtitle(getString(R.string.tile_save_preset_first))
         } else {
-            val active = settings.savedEqPresets.firstOrNull { it.id == settings.lastSavedPresetId }
-            tile.state = if (active != null) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            tile.label = active?.name ?: getString(R.string.tile_eq_label)
-            tile.setCompatSubtitle(
-                if (active != null) shortName
-                else getString(R.string.tile_preset_count, settings.savedEqPresets.size),
-            )
+            val deviceKey = if (state.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: state.macAddress else state.macAddress
+            val currentId = settings.lastPresetIdByDevice[deviceKey] ?: settings.lastSavedPresetId
+            if (currentId == FLAT_BYPASS_SENTINEL) {
+                tile.state = Tile.STATE_INACTIVE
+                tile.label = getString(R.string.studio_slot_bypass)
+                tile.setCompatSubtitle(shortName)
+            } else {
+                val active = settings.savedEqPresets.firstOrNull { it.id == currentId }
+                tile.state = if (active != null) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                tile.label = active?.name ?: getString(R.string.tile_eq_label)
+                tile.setCompatSubtitle(
+                    if (active != null) shortName
+                    else getString(R.string.tile_preset_count, settings.savedEqPresets.size),
+                )
+            }
         }
         tile.updateTile()
     }
 
     companion object {
+        private const val FLAT_BYPASS_SENTINEL = "__flat_bypass__"
         fun requestRefresh(context: Context) {
             try {
                 requestListeningState(

@@ -49,12 +49,70 @@ object SpvUsbProtocol {
         val inEndpoint: UsbEndpoint?,
         val outEndpoint: UsbEndpoint?,
         val isStillConnected: () -> Boolean = { true },
+        val packetSize: Int = PACKET_SIZE,
+        val tnHidReadDir: Boolean = false,
+        val productName: String? = null,
+        val firmwareVersion: String? = null,
     )
 
     private const val PACKET_SIZE = 64
     private const val REPORT_ID: Byte = 0x4B
     private const val DIR_WRITE: Byte = 0x01
     private const val DIR_READ: Byte = 0x80.toByte()
+    private const val DIR_READ_TN: Byte = 0x01
+    private const val PRE_GAIN_MUTE_DB = -128.0
+
+    private val MM3A_FW_124_REGEX = Regex("(?i)v?0*1\\.0*2\\.0*4")
+
+    /**
+     * Firmware quirk guard: MM3A on FW 1.2.4 requires 0.0 dB pre-gain (0x23).
+     */
+    internal fun resolvePreGainDbForDevice(
+        requestedDb: Float,
+        productName: String?,
+        firmwareVersion: String?,
+    ): Float {
+        val safe = if (requestedDb.isFinite()) requestedDb.coerceIn(-12f, 12f) else 0f
+        val normName = productName?.trim().orEmpty()
+        val isMm3a = normName.equals("MOONDROP MM3A", ignoreCase = true) ||
+            normName.equals("MM3A", ignoreCase = true)
+        val fw = firmwareVersion?.trim().orEmpty()
+        if (isMm3a && MM3A_FW_124_REGEX.matches(fw)) {
+            return 0f
+        }
+        return safe
+    }
+
+    /**
+     * Detects `tnHid` HID report descriptors (Usage Page 0xFF02 + Report ID 0x4B with 63-byte
+     * IN and OUT reports = 504 bits each) which use direction byte 0x01 for standard reads.
+     */
+    internal fun isTnHidReportDescriptor(descriptor: ByteArray): Boolean {
+        if (descriptor.size < 16) return false
+        var hasUsagePageFF02 = false
+        var hasReportId4B = false
+        var has63ByteReport = false
+        var i = 0
+        while (i < descriptor.size) {
+            val b = descriptor[i].toInt() and 0xFF
+            val sizeCode = b and 0x03
+            val dataLen = if (sizeCode == 3) 4 else sizeCode
+            val tagAndType = b and 0xFC
+            if (i + 1 + dataLen > descriptor.size) break
+            val value = when (dataLen) {
+                1 -> descriptor[i + 1].toInt() and 0xFF
+                2 -> (descriptor[i + 1].toInt() and 0xFF) or ((descriptor[i + 2].toInt() and 0xFF) shl 8)
+                else -> -1
+            }
+            when (tagAndType) {
+                0x04 -> if (value == 0xFF02) hasUsagePageFF02 = true // Usage Page (Vendor 0xFF02)
+                0x84 -> if (value == 0x4B) hasReportId4B = true      // Report ID 0x4B
+                0x94 -> if (value == 63) has63ByteReport = true      // Report Count 63 (504 bits)
+            }
+            i += 1 + dataLen
+        }
+        return hasUsagePageFF02 && hasReportId4B && has63ByteReport
+    }
 
     private const val CMD_SAVE_PEQ_FLASH: Byte = 0x01
     private const val CMD_ADC_MIC_GAIN: Byte = 0x02
@@ -75,9 +133,15 @@ object SpvUsbProtocol {
     private const val CMD_EQ_POST_GAIN_SWITCH: Byte = 0x38
     private const val CMD_EQ_COMMIT_WEB: Byte = 0x60
 
-    private fun buildFrame(dir: Byte, cmd: Byte, payload: ByteArray = ByteArray(0)): ByteArray {
-        val len = payload.size.coerceAtMost(PACKET_SIZE - 4)
-        return ByteArray(PACKET_SIZE).apply {
+    private fun buildFrame(
+        dir: Byte,
+        cmd: Byte,
+        payload: ByteArray = ByteArray(0),
+        packetSize: Int = PACKET_SIZE,
+    ): ByteArray {
+        val pktSize = packetSize.coerceIn(16, PACKET_SIZE)
+        val len = payload.size.coerceAtMost(pktSize - 4)
+        return ByteArray(pktSize).apply {
             this[0] = REPORT_ID
             this[1] = dir
             this[2] = cmd
@@ -86,63 +150,100 @@ object SpvUsbProtocol {
         }
     }
 
-    private fun sendRaw(session: Session, frame: ByteArray): Boolean {
-        if (!session.isStillConnected()) return false
-        val packet = if (frame.size == PACKET_SIZE) frame else frame.copyOf(PACKET_SIZE)
-        return when (session.transport) {
-            Transport.HID_INTERRUPT -> {
-                val ep = session.outEndpoint ?: return false
-                repeat(3) { attempt ->
-                    if (!session.isStillConnected()) return false
-                    val sent = session.connection.bulkTransfer(ep, packet, PACKET_SIZE, 1000)
-                    if (sent == PACKET_SIZE) return true
-                    if (attempt < 2) sleepQuietly(50L)
-                }
-                false
-            }
-            Transport.HID_CONTROL -> {
-                val res = session.connection.controlTransfer(
-                    0x21,
-                    0x09,
-                    0x024B,
-                    session.hidInterfaceId,
-                    packet,
-                    PACKET_SIZE,
-                    1000,
-                )
-                res == PACKET_SIZE
-            }
-            Transport.VENDOR_EP0 -> {
-                val res = session.connection.controlTransfer(
-                    0x40,
-                    0x51,
-                    0x0000,
-                    0x0000,
-                    packet,
-                    PACKET_SIZE,
-                    1000,
-                )
-                res == PACKET_SIZE
-            }
+    private fun readDirectionFor(session: Session, cmd: Byte): Byte {
+        if (!session.tnHidReadDir) return DIR_READ
+        // PEQ band read (0x09) and EQ post-gain reads (0x37/0x38) always use 0x80 even on tnHid.
+        return when (cmd) {
+            CMD_PEQ_BAND, CMD_EQ_POST_GAIN, CMD_EQ_POST_GAIN_SWITCH -> DIR_READ
+            else -> DIR_READ_TN
         }
+    }
+
+    private fun isValidResponseFrame(
+        buf: ByteArray,
+        read: Int,
+        expectedCmd: Byte,
+        reqDir: Byte,
+        pktSize: Int,
+        requireNonEmptyPayload: Boolean,
+    ): Boolean {
+        if (read < 4 || buf[0] != REPORT_ID || buf[2] != expectedCmd) return false
+        val dirOk = buf[1] == DIR_READ || (reqDir == DIR_READ_TN && buf[1] == DIR_READ_TN)
+        if (!dirOk) return false
+        val declaredLen = buf[3].toInt() and 0xFF
+        val maxPayload = (pktSize - 4).coerceAtLeast(0)
+        if (declaredLen > maxPayload || declaredLen + 4 > read) return false
+        if (requireNonEmptyPayload && declaredLen == 0) {
+            if (expectedCmd == CMD_EQ_PRESET || expectedCmd == CMD_PRESET_GAIN) {
+                return read >= 5
+            }
+            if (expectedCmd == CMD_EQ_POST_GAIN || expectedCmd == CMD_EQ_POST_GAIN_SWITCH) {
+                return false
+            }
+            return (4 until read).any { buf[it] != 0.toByte() }
+        }
+        return true
+    }
+
+    private fun sendRaw(session: Session, frame: ByteArray, retries: Int = 3): Boolean {
+        if (!session.isStillConnected()) return false
+        val pktSize = session.packetSize.coerceIn(16, PACKET_SIZE)
+        val packet = if (frame.size == pktSize) frame else frame.copyOf(pktSize)
+        val attempts = retries.coerceIn(1, 3)
+        repeat(attempts) { attempt ->
+            if (!session.isStillConnected()) return false
+            val sent = when (session.transport) {
+                Transport.HID_INTERRUPT -> {
+                    val ep = session.outEndpoint ?: return false
+                    session.connection.bulkTransfer(ep, packet, pktSize, 1000)
+                }
+                Transport.HID_CONTROL -> {
+                    session.connection.controlTransfer(
+                        0x21,
+                        0x09,
+                        0x024B,
+                        session.hidInterfaceId,
+                        packet,
+                        pktSize,
+                        1000,
+                    )
+                }
+                Transport.VENDOR_EP0 -> {
+                    session.connection.controlTransfer(
+                        0x40,
+                        0x51,
+                        0x0000,
+                        0x0000,
+                        packet,
+                        pktSize,
+                        1000,
+                    )
+                }
+            }
+            if (sent == pktSize) return true
+            if (attempt < attempts - 1) sleepQuietly(100L)
+        }
+        return false
     }
 
     private fun exchange(session: Session, request: ByteArray, expectedCmd: Byte): ByteArray? {
         if (!session.isStillConnected() || !sendRaw(session, request)) return null
+        val pktSize = session.packetSize.coerceIn(16, PACKET_SIZE)
+        val reqDir = request.getOrElse(1) { DIR_READ }
         return when (session.transport) {
             Transport.HID_INTERRUPT -> {
                 val ep = session.inEndpoint ?: return null
-                val buf = ByteArray(PACKET_SIZE)
+                val buf = ByteArray(pktSize)
                 var ioErrors = 0
                 repeat(4) {
                     if (!session.isStillConnected()) return null
-                    val read = session.connection.bulkTransfer(ep, buf, PACKET_SIZE, 1000)
+                    val read = session.connection.bulkTransfer(ep, buf, pktSize, 1000)
                     if (read < 0) {
                         ioErrors++
                         if (ioErrors >= 2) return null
                     } else {
                         ioErrors = 0
-                        if (read >= 4 && buf[0] == REPORT_ID && buf[1] == DIR_READ && buf[2] == expectedCmd) {
+                        if (isValidResponseFrame(buf, read, expectedCmd, reqDir, pktSize, requireNonEmptyPayload = false)) {
                             return buf.copyOf(read)
                         }
                     }
@@ -150,8 +251,8 @@ object SpvUsbProtocol {
                 null
             }
             Transport.HID_CONTROL -> {
-                val deadline = System.currentTimeMillis() + 1800L
-                val buf = ByteArray(PACKET_SIZE)
+                val deadline = System.currentTimeMillis() + 4000L
+                val buf = ByteArray(pktSize)
                 var ioErrors = 0
                 while (System.currentTimeMillis() < deadline) {
                     if (!session.isStillConnected()) return null
@@ -163,7 +264,7 @@ object SpvUsbProtocol {
                         0x014B,
                         session.hidInterfaceId,
                         buf,
-                        PACKET_SIZE,
+                        pktSize,
                         1000,
                     )
                     if (read < 0) {
@@ -171,7 +272,7 @@ object SpvUsbProtocol {
                         if (ioErrors >= 3) return null
                     } else {
                         ioErrors = 0
-                        if (read >= 4 && buf[0] == REPORT_ID && buf[1] == DIR_READ && buf[2] == expectedCmd) {
+                        if (isValidResponseFrame(buf, read, expectedCmd, reqDir, pktSize, requireNonEmptyPayload = true)) {
                             return buf.copyOf(read)
                         }
                     }
@@ -179,12 +280,12 @@ object SpvUsbProtocol {
                 null
             }
             Transport.VENDOR_EP0 -> {
-                val deadline = System.currentTimeMillis() + 1800L
-                val buf = ByteArray(PACKET_SIZE)
+                val deadline = System.currentTimeMillis() + 4000L
+                val buf = ByteArray(pktSize)
                 var ioErrors = 0
                 while (System.currentTimeMillis() < deadline) {
                     if (!session.isStillConnected()) return null
-                    sleepQuietly(30L)
+                    sleepQuietly(10L)
                     if (!session.isStillConnected()) return null
                     val read = session.connection.controlTransfer(
                         0xC0,
@@ -192,7 +293,7 @@ object SpvUsbProtocol {
                         0x0000,
                         0x0000,
                         buf,
-                        PACKET_SIZE,
+                        pktSize,
                         1000,
                     )
                     if (read < 0) {
@@ -200,7 +301,7 @@ object SpvUsbProtocol {
                         if (ioErrors >= 3) return null
                     } else {
                         ioErrors = 0
-                        if (read >= 4 && buf[0] == REPORT_ID && buf[1] == DIR_READ && buf[2] == expectedCmd) {
+                        if (isValidResponseFrame(buf, read, expectedCmd, reqDir, pktSize, requireNonEmptyPayload = true)) {
                             return buf.copyOf(read)
                         }
                     }
@@ -218,9 +319,12 @@ object SpvUsbProtocol {
         if (declaredLen in 1..available) {
             return rx.copyOfRange(4, 4 + declaredLen)
         }
-        // Hardware quirk: some SPV firmwares return len=0 for 0x0F / 0x26
-        // even though byte[4] holds the single value byte, or put payload bytes after header.
+        // Some SPV firmwares return len=0 for 0x0F / 0x26 even though byte[4] holds the value,
+        // or populate trailing bytes. Explicitly exclude 0x37 / 0x38 from len=0 fallback.
         if (declaredLen == 0 && available > 0) {
+            if (cmd == CMD_EQ_POST_GAIN || cmd == CMD_EQ_POST_GAIN_SWITCH) {
+                return null
+            }
             if (cmd == CMD_EQ_PRESET || cmd == CMD_PRESET_GAIN) {
                 return byteArrayOf(rx[4])
             }
@@ -232,13 +336,14 @@ object SpvUsbProtocol {
     }
 
     private fun readCmd(session: Session, cmd: Byte, reqPayload: ByteArray = ByteArray(0)): ByteArray? {
-        val req = buildFrame(DIR_READ, cmd, reqPayload)
+        val dir = readDirectionFor(session, cmd)
+        val req = buildFrame(dir, cmd, reqPayload, session.packetSize)
         val rx = exchange(session, req, cmd) ?: return null
         return extractPayload(rx, cmd)
     }
 
     private fun writeCmd(session: Session, cmd: Byte, payload: ByteArray = ByteArray(0), delayMs: Long = 30L): Boolean {
-        val req = buildFrame(DIR_WRITE, cmd, payload)
+        val req = buildFrame(DIR_WRITE, cmd, payload, session.packetSize)
         val ok = sendRaw(session, req)
         if (ok && delayMs > 0L) sleepQuietly(delayMs)
         return ok
@@ -312,40 +417,40 @@ object SpvUsbProtocol {
 
     fun readMicGainDb(session: Session): Float? {
         val payload = readCmd(session, CMD_ADC_MIC_GAIN) ?: return null
-        return readQ88(payload, 0)?.coerceIn(-12f, 12f)
+        return readQ88(payload, 0)?.coerceIn(-24f, 24f)
     }
 
     fun setMicGainDb(session: Session, gainDb: Float): Boolean {
         val clamped = if (gainDb.isFinite()) gainDb.coerceIn(-12f, 12f) else 0f
-        val ok = writeCmd(session, CMD_ADC_MIC_GAIN, writeQ88(clamped.toDouble()), delayMs = 30L)
+        val ok = writeCmd(session, CMD_ADC_MIC_GAIN, writeQ88(clamped.toDouble()), delayMs = 100L)
         if (!ok) return false
         return saveDacAdcToFlash(session)
     }
 
     fun readDacGainDb(session: Session): Float? {
         val payload = readCmd(session, CMD_DAC_GAIN) ?: return null
-        return readQ88(payload, 0)?.coerceIn(-12f, 12f)
+        return readQ88(payload, 0)?.coerceIn(-24f, 24f)
     }
 
-    fun setDacGainDb(session: Session, gainDb: Float): Boolean {
+    fun setDacGainDb(session: Session, gainDb: Float, saveToFlash: Boolean = false): Boolean {
         val clamped = if (gainDb.isFinite()) gainDb.coerceIn(-12f, 12f) else 0f
         val ok = writeCmd(session, CMD_DAC_GAIN, writeQ88(clamped.toDouble()), delayMs = 100L)
         if (!ok) return false
-        return saveDacAdcToFlash(session)
+        return if (saveToFlash) saveDacAdcToFlash(session) else true
     }
 
     fun saveDacAdcToFlash(session: Session): Boolean {
-        return writeCmd(session, CMD_SAVE_DAC_ADC_FLASH, ByteArray(0), delayMs = 100L)
+        return writeCmd(session, CMD_SAVE_DAC_ADC_FLASH, ByteArray(0), delayMs = 200L)
     }
 
     fun readPreGainDb(session: Session): Float? {
         val payload = readCmd(session, CMD_PRE_GAIN) ?: return null
-        return readQ88(payload, 0)?.coerceIn(-12f, 12f)
+        return readQ88(payload, 0)?.coerceIn(-24f, 24f)
     }
 
     fun setPreGainDb(session: Session, preGainDb: Float, saveToFlash: Boolean = true): Boolean {
-        val clamped = if (preGainDb.isFinite()) preGainDb.coerceIn(-12f, 12f) else 0f
-        val ok = writeCmd(session, CMD_PRE_GAIN, writeQ88(clamped.toDouble()), delayMs = 100L)
+        val resolved = resolvePreGainDbForDevice(preGainDb, session.productName, session.firmwareVersion)
+        val ok = writeCmd(session, CMD_PRE_GAIN, writeQ88(resolved.toDouble()), delayMs = 100L)
         return if (saveToFlash) ok && saveDacAdcToFlash(session) else ok
     }
 
@@ -358,7 +463,9 @@ object SpvUsbProtocol {
     fun setEqPostGainDb(session: Session, db: Float): Boolean {
         val safeDb = if (db.isFinite()) db.coerceIn(0f, 15f) else 0f
         val tenths = (safeDb * 10f).roundToInt().coerceIn(0, 150)
-        return writeCmd(session, CMD_EQ_POST_GAIN, byteArrayOf(tenths.toByte()), delayMs = 40L)
+        if (!writeCmd(session, CMD_EQ_POST_GAIN, byteArrayOf(tenths.toByte()), delayMs = 30L)) return false
+        val readback = readEqPostGainDb(session) ?: return false
+        return (readback * 10f).roundToInt() == tenths
     }
 
     fun readEqPostGainEnabled(session: Session): Boolean? {
@@ -368,7 +475,9 @@ object SpvUsbProtocol {
     }
 
     fun setEqPostGainEnabled(session: Session, enabled: Boolean): Boolean {
-        return writeCmd(session, CMD_EQ_POST_GAIN_SWITCH, byteArrayOf(if (enabled) 1 else 0), delayMs = 40L)
+        if (!writeCmd(session, CMD_EQ_POST_GAIN_SWITCH, byteArrayOf(if (enabled) 1 else 0), delayMs = 30L)) return false
+        val readback = readEqPostGainEnabled(session) ?: return false
+        return readback == enabled
     }
 
     fun readSelectedEqPreset(session: Session): Int? {
@@ -380,13 +489,15 @@ object SpvUsbProtocol {
     fun selectEqPreset(session: Session, presetIndex: Int, saveToFlash: Boolean = true): Boolean {
         val clamped = presetIndex.coerceIn(0, 7)
         val ok = writeCmd(session, CMD_EQ_PRESET, byteArrayOf(clamped.toByte()), delayMs = 30L)
-        return if (saveToFlash) ok && savePeqToFlash(session) else ok
+        // Preset selection only sends CMD_SAVE_PEQ_FLASH (0x01),
+        // not CMD_SAVE_DAC_ADC_FLASH (0x04), after selecting an EQ preset.
+        return if (saveToFlash) ok && savePeqToFlash(session, saveDacAdc = false) else ok
     }
 
     /**
      * Reads all [bandCount] PEQ bands directly from the SPV device.
-     * Tries legacy 2-byte query [0x00, band] first, then falls back to 4-byte [0x00, band, 0x00, 0x00].
-     * Decodes SPV field order: freq (u16le), q (Q8.8 s16le), gain (Q8.8 s16le), filterType (1..5).
+     * Strict full-band contract: returns null if any band fails to decode so partial readbacks
+     * can never substitute flat 0 dB defaults into the Factory Vault.
      */
     fun readPeqProfile(
         session: Session,
@@ -394,23 +505,15 @@ object SpvUsbProtocol {
         supportsPreGain: Boolean = true,
     ): PeEqCodec.Profile? {
         val count = bandCount.coerceIn(1, 32)
-        val defaultBands = PeEqCodec.defaultPreviewProfile(count).bands
         val bands = ArrayList<PeEqCodec.Band>(count)
-        var anyDecoded = false
         for (i in 0 until count) {
             if (!session.isStillConnected()) return null
-            val band = readSinglePeqBand(session, i)
+            val band = readSinglePeqBand(session, i) ?: return null
             if (!session.isStillConnected()) return null
-            if (band != null) {
-                anyDecoded = true
-                bands.add(band)
-            } else {
-                val fallbackFreq = defaultBands.getOrNull(i)?.freq ?: 1000
-                bands.add(PeEqCodec.Band(freq = fallbackFreq, gainDb = 0f, q = 0.707f))
-            }
+            bands.add(band)
             if (i < count - 1) sleepQuietly(20L)
         }
-        if (!anyDecoded || !session.isStillConnected()) return null
+        if (!session.isStillConnected()) return null
         val preGain = if (supportsPreGain) readPreGainDb(session) ?: 0f else 0f
         if (!session.isStillConnected()) return null
         return PeEqCodec.Profile(preampDb = preGain, bands = bands)
@@ -418,12 +521,12 @@ object SpvUsbProtocol {
 
     private fun readSinglePeqBand(session: Session, bandIdx: Int): PeEqCodec.Band? {
         if (!session.isStillConnected()) return null
-        val shortReq = buildFrame(DIR_READ, CMD_PEQ_BAND, byteArrayOf(0x00, bandIdx.toByte()))
+        val shortReq = buildFrame(DIR_READ, CMD_PEQ_BAND, byteArrayOf(0x00, bandIdx.toByte()), session.packetSize)
         val rx1 = exchange(session, shortReq, CMD_PEQ_BAND)
         decodePeqBandPacket(rx1, bandIdx)?.let { return it }
 
         if (!session.isStillConnected()) return null
-        val fullReq = buildFrame(DIR_READ, CMD_PEQ_BAND, byteArrayOf(0x00, bandIdx.toByte(), 0x00, 0x00))
+        val fullReq = buildFrame(DIR_READ, CMD_PEQ_BAND, byteArrayOf(0x00, bandIdx.toByte(), 0x00, 0x00), session.packetSize)
         val rx2 = exchange(session, fullReq, CMD_PEQ_BAND)
         return decodePeqBandPacket(rx2, bandIdx)
     }
@@ -462,6 +565,7 @@ object SpvUsbProtocol {
         bandIdx: Int,
         rawBand: PeEqCodec.Band,
         writeMode: PeqWriteMode = PeqWriteMode.STANDARD_BIQUAD,
+        packetSize: Int = PACKET_SIZE,
     ): ByteArray {
         val freq = rawBand.freq.coerceIn(20, 20000)
         val safeQ = if (rawBand.q.isFinite()) rawBand.q.coerceIn(0.2f, 12f) else 0.707f
@@ -471,7 +575,12 @@ object SpvUsbProtocol {
         val gainBytes = writeQ88(safeGain.toDouble())
         val filterWire = PeEqCodec.walkPlayFilterWireCode(band.filterType)
 
-        val pkt = ByteArray(PACKET_SIZE)
+        val pktSize = if (writeMode == PeqWriteMode.COMPACT_OMIT_COEFF) {
+            packetSize.coerceIn(16, PACKET_SIZE)
+        } else {
+            PACKET_SIZE
+        }
+        val pkt = ByteArray(pktSize)
         pkt[0] = REPORT_ID
         pkt[1] = DIR_WRITE
         pkt[2] = CMD_PEQ_BAND
@@ -520,7 +629,10 @@ object SpvUsbProtocol {
     }
 
     /**
-     * Writes all bands + optional pre-gain and latches them into SPV / JieliUSB DSP registers.
+     * Writes all bands, latches them into SPV / JieliUSB DSP registers, and restores target
+     * pre-gain. For standard SPV biquad devices with pre-gain support, temporarily mutes pre-gain
+     * to -128.0 dB before band updates to prevent transient pops/clipping and guarantees pre-gain
+     * restoration on exit.
      */
     fun writePeqToRegisters(
         session: Session,
@@ -530,46 +642,84 @@ object SpvUsbProtocol {
     ): Boolean {
         val bands = profile.bands.take(32)
         if (bands.isEmpty()) return false
-        for (i in bands.indices) {
-            val pkt = buildPeqBandWriteFrame(i, bands[i], writeMode)
-            if (!sendRaw(session, pkt)) return false
-            sleepQuietly(15L)
+
+        val targetPreamp = resolvePreGainDbForDevice(
+            profile.preampDb,
+            session.productName,
+            session.firmwareVersion,
+        )
+        val muteDuringWrite = supportsPreGain && writeMode == PeqWriteMode.STANDARD_BIQUAD
+        var muted = false
+        if (muteDuringWrite) {
+            muted = writeCmd(session, CMD_PRE_GAIN, writeQ88(PRE_GAIN_MUTE_DB), delayMs = 30L)
         }
 
-        if (supportsPreGain) {
-            val safePreamp = if (profile.preampDb.isFinite()) profile.preampDb.coerceIn(-12f, 12f) else 0f
-            writeCmd(session, CMD_PRE_GAIN, writeQ88(safePreamp.toDouble()), delayMs = 30L)
-        }
+        var succeeded = false
+        try {
+            for (i in bands.indices) {
+                val pkt = buildPeqBandWriteFrame(i, bands[i], writeMode, session.packetSize)
+                if (!sendRaw(session, pkt, retries = 3)) return false
+                sleepQuietly(25L)
+            }
 
-        return when (writeMode) {
-            PeqWriteMode.STANDARD_BIQUAD -> {
-                // Latch to DSP register (0x0A): [0x00, 0x00, enableMask, enableMask]
-                val mask = if (bands.size >= 8) 0xFF else ((1 shl bands.size) - 1)
-                val regPayload = byteArrayOf(0x00, 0x00, mask.toByte(), mask.toByte())
-                writeCmd(session, CMD_UPDATE_EQ_REG, regPayload, delayMs = 30L)
+            val committed = when (writeMode) {
+                PeqWriteMode.STANDARD_BIQUAD -> {
+                    // Latch to DSP register (0x0A): [0x00, 0x00, enableMask, enableMask]
+                    val mask = if (bands.size >= 8) 0xFF else ((1 shl bands.size) - 1)
+                    val regPayload = byteArrayOf(0x00, 0x00, mask.toByte(), mask.toByte())
+                    writeCmd(session, CMD_UPDATE_EQ_REG, regPayload, delayMs = 50L)
+                }
+                PeqWriteMode.COMPACT_OMIT_COEFF -> {
+                    true
+                }
+                PeqWriteMode.LONG_ZERO_BIQUAD_COMMIT_60 -> {
+                    writeCmd(session, CMD_EQ_COMMIT_WEB, ByteArray(0), delayMs = 50L)
+                }
             }
-            PeqWriteMode.COMPACT_OMIT_COEFF -> {
-                // JieliUSB EW (GM01 Pro / Gaming Maestro): enableAllPEQ is a no-op
-                true
+            if (!committed) return false
+
+            if (supportsPreGain) {
+                if (!writeCmd(session, CMD_PRE_GAIN, writeQ88(targetPreamp.toDouble()), delayMs = 100L)) {
+                    return false
+                }
+                muted = false
             }
-            PeqWriteMode.LONG_ZERO_BIQUAD_COMMIT_60 -> {
-                // JieliUSB Echo-BP (ch): commit via CMD 0x60 (finishWebPeqWrite / EQ_COMMIT)
-                writeCmd(session, CMD_EQ_COMMIT_WEB, ByteArray(0), delayMs = 30L)
+            succeeded = true
+            return true
+        } finally {
+            // Never leave the DAC muted at -128 dB if an intermediate band write failed.
+            if (muted && !succeeded && session.isStillConnected()) {
+                writeCmd(session, CMD_PRE_GAIN, writeQ88(targetPreamp.toDouble()), delayMs = 50L)
             }
         }
     }
 
-    fun savePeqToFlash(session: Session): Boolean {
-        val ok = writeCmd(session, CMD_SAVE_PEQ_FLASH, ByteArray(0), delayMs = 80L)
-        return ok && saveDacAdcToFlash(session)
+    fun savePeqToFlash(session: Session, saveDacAdc: Boolean = true): Boolean {
+        val ok = writeCmd(session, CMD_SAVE_PEQ_FLASH, ByteArray(0), delayMs = 200L)
+        if (!ok) return false
+        return if (saveDacAdc) saveDacAdcToFlash(session) else true
     }
 
-    fun resetEq(session: Session): Boolean {
-        return writeCmd(session, CMD_RESET_EQ, byteArrayOf(0x03), delayMs = 100L)
+    /**
+     * Safe flat-EQ reset for SPV devices: writes an explicit flat 0.0 dB PEQ profile + 0.0 dB
+     * pre-gain via [writePeqToRegisters] + [savePeqToFlash] instead of raw `0x05 [0x03]`.
+     */
+    fun resetEqFlatSafely(
+        session: Session,
+        flatProfile: PeEqCodec.Profile,
+        supportsPreGain: Boolean = true,
+        writeMode: PeqWriteMode = PeqWriteMode.STANDARD_BIQUAD,
+    ): Boolean {
+        return writePeqToRegisters(
+            session = session,
+            profile = flatProfile,
+            supportsPreGain = supportsPreGain,
+            writeMode = writeMode,
+        ) && savePeqToFlash(session, saveDacAdc = supportsPreGain)
     }
 
     fun factoryReset(session: Session): Boolean {
-        return writeCmd(session, CMD_FACTORY_RESET, ByteArray(0), delayMs = 100L)
+        return writeCmd(session, CMD_FACTORY_RESET, ByteArray(0), delayMs = 300L)
     }
 
     private fun sleepQuietly(ms: Long) {

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -57,6 +58,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
@@ -158,6 +160,7 @@ class ThemeSettingsActivity : ComponentActivity() {
                         onSelectThemeMode = { AppPreferences.setThemeMode(this, it) },
                         onToggleAmoledDark = { AppPreferences.setAmoledDark(this, it) },
                         onToggleFloatingNavBar = { AppPreferences.setHyperOsFloatingNavBar(this, it) },
+                        onToggleLiteVisualEffects = { AppPreferences.setLiteVisualEffects(this, it) },
                         onToggleDynamicColor = { AppPreferences.setUseDynamicColor(this, it) },
                         onToggleHyperOsMonet = { AppPreferences.setUseHyperOsMonet(this, it) },
                         onSelectColorSpec = { AppPreferences.setColorSpec(this, it) },
@@ -180,6 +183,7 @@ internal fun ThemeSettingsScreen(
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleAmoledDark: (Boolean) -> Unit,
     onToggleFloatingNavBar: (Boolean) -> Unit,
+    onToggleLiteVisualEffects: (Boolean) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onToggleHyperOsMonet: (Boolean) -> Unit,
     onSelectColorSpec: (AppColorSpec) -> Unit,
@@ -260,6 +264,12 @@ internal fun ThemeSettingsScreen(
                                 ),
                                 enabled = supportsLiquidNav,
                             )
+                            SuperSwitch(
+                                checked = settings.liteVisualEffects,
+                                onCheckedChange = onToggleLiteVisualEffects,
+                                title = stringResource(R.string.theme_lite_visuals_title),
+                                summary = stringResource(R.string.theme_lite_visuals_sub),
+                            )
                         }
                     } else if (isExpressive) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -307,9 +317,11 @@ internal fun ThemeSettingsScreen(
                             Surface(
                                 onClick = { onToggleAmoledDark(!settings.amoledDark) },
                                 enabled = isDark,
-                                shape = botShape,
+                                shape = midShape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(midShape),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -360,6 +372,57 @@ internal fun ThemeSettingsScreen(
                                     )
                                 }
                             }
+                            Surface(
+                                onClick = { onToggleLiteVisualEffects(!settings.liteVisualEffects) },
+                                shape = botShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(botShape),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(MaterialShapes.Cookie4Sided.toShape())
+                                            .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bolt,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.theme_lite_visuals_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.theme_lite_visuals_sub),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    ExpressiveSwitch(
+                                        checked = settings.liteVisualEffects,
+                                        onCheckedChange = onToggleLiteVisualEffects,
+                                    )
+                                }
+                            }
                         }
                     } else {
                         ThemedCard(
@@ -407,6 +470,13 @@ internal fun ThemeSettingsScreen(
                                     checked = settings.amoledDark,
                                     onCheckedChange = onToggleAmoledDark,
                                     enabled = isDark,
+                                )
+                                ThemedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                ThemeSwitchRow(
+                                    title = stringResource(R.string.theme_lite_visuals_title),
+                                    subtitle = stringResource(R.string.theme_lite_visuals_sub),
+                                    checked = settings.liteVisualEffects,
+                                    onCheckedChange = onToggleLiteVisualEffects,
                                 )
                             }
                         }
@@ -464,7 +534,10 @@ internal fun ThemeSettingsScreen(
                                         items = colorSpecItems,
                                         selectedIndex = selectedSpecIdx,
                                         title = stringResource(R.string.theme_color_spec_title),
-                                        enabled = settings.paletteStyle.supportedSpecs.size > 1,
+                                        enabled = !(settings.useDynamicColor &&
+                                            settings.paletteStyle == AppPaletteStyle.SYSTEM &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
+                                            settings.paletteStyle.supportedSpecs.size > 1,
                                         showValue = true,
                                         onSelectedIndexChange = { idx ->
                                             AppColorSpec.entries.getOrNull(idx)?.let(onSelectColorSpec)
@@ -502,7 +575,9 @@ internal fun ThemeSettingsScreen(
                                     onClick = { onToggleDynamicColor(!settings.useDynamicColor) },
                                     shape = topShape,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(topShape),
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -551,54 +626,6 @@ internal fun ThemeSettingsScreen(
 
                             Surface(
                                 shape = if (showDynamicToggle) midShape else topShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(MaterialShapes.Clover4Leaf.toShape())
-                                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Tune,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = stringResource(R.string.theme_color_spec_title),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    ThemedSegmentedOptions(
-                                        options = AppColorSpec.entries.map { stringResource(it.labelRes) },
-                                        selectedIndex = AppColorSpec.entries.indexOf(effectiveSpec).coerceAtLeast(0),
-                                        onSelect = { idx ->
-                                            AppColorSpec.entries.getOrNull(idx)?.let(onSelectColorSpec)
-                                        },
-                                        enabled = !(settings.useDynamicColor &&
-                                            settings.paletteStyle == AppPaletteStyle.SYSTEM &&
-                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
-                                            settings.paletteStyle.supportedSpecs.size > 1,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = if (showSwatchGrid) midShape else botShape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -678,6 +705,54 @@ internal fun ThemeSettingsScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            Surface(
+                                shape = if (showSwatchGrid) midShape else botShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(MaterialShapes.Clover4Leaf.toShape())
+                                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.theme_color_spec_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    ThemedSegmentedOptions(
+                                        options = AppColorSpec.entries.map { stringResource(it.labelRes) },
+                                        selectedIndex = AppColorSpec.entries.indexOf(effectiveSpec).coerceAtLeast(0),
+                                        onSelect = { idx ->
+                                            AppColorSpec.entries.getOrNull(idx)?.let(onSelectColorSpec)
+                                        },
+                                        enabled = !(settings.useDynamicColor &&
+                                            settings.paletteStyle == AppPaletteStyle.SYSTEM &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
+                                            settings.paletteStyle.supportedSpecs.size > 1,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
                             }
 
@@ -1032,6 +1107,7 @@ private fun ThemeStylePreviewGrid(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .clip(tileShape)
                             .onGloballyPositioned { tileCoords = it }
                             .pointerInput(option) {
                                 awaitEachGesture {
@@ -1224,10 +1300,11 @@ private fun ThemeStylePreviewGrid(
                 var accentCoords by remember(accentOption) { mutableStateOf<LayoutCoordinates?>(null) }
                 var accentTapInRoot by remember(accentOption) { mutableStateOf<Offset?>(null) }
                 val swatchColor = if (accentOption == StudioAccent.CHAMPAGNE) {
-                    Color(0xFFF2C272)
+                    if (isDark) Color(0xFFF2C272) else Color(0xFFC28725)
                 } else {
-                    Color(0xFF00CBEB)
+                    if (isDark) Color(0xFF00CBEB) else Color(0xFF009EC2)
                 }
+                val accentChipShape = RoundedCornerShape(10.dp)
                 Surface(
                     onClick = {
                         if (!isAccentSelected) {
@@ -1247,13 +1324,15 @@ private fun ThemeStylePreviewGrid(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = accentChipShape,
                     color = if (isAccentSelected) tokens.accentFill else tokens.card,
                     border = BorderStroke(
                         width = if (isAccentSelected) 1.5.dp else 0.75.dp,
                         color = if (isAccentSelected) swatchColor else tokens.border,
                     ),
                     modifier = chipModifier
+                        .heightIn(min = 48.dp)
+                        .clip(accentChipShape)
                         .onGloballyPositioned { accentCoords = it }
                         .pointerInput(accentOption) {
                             awaitEachGesture {

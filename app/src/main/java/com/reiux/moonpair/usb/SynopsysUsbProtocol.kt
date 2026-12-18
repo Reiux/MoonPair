@@ -32,16 +32,18 @@ object SynopsysUsbProtocol {
     private const val CMD_GET_EQ_MODE = 0x15A
     private const val CMD_SWITCH_EQ_MODE = 0x5A
     private const val CMD_GET_EQ_PARAM = 0x1DD
+    private const val CMD_SET_EQ_CFG_BYPASS = 0xBB
     private const val CMD_SET_EQ_ENABLE = 0xBC
     private const val CMD_SET_EQ_COEFF = 0xBE
     private const val CMD_SAVE_EQ_FLASH = 0xDC
 
     private const val PARAM_EQ_MODE_SELECTOR = 0x5AL
-    private const val FLASH_SR_INDEX_MIN = 4 // 32000 Hz
-    private const val FLASH_SR_INDEX_MAX = 8 // 96000 Hz
+    private const val FLASH_SR_INDEX_MIN = 4 // 44100 Hz
+    private const val FLASH_SR_INDEX_MAX = 8 // 384000 Hz
+    private const val FLASH_BAND_COUNT = 9
 
     internal val FREQ_SAMPLE_RATE = intArrayOf(
-        8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000,
+        8000, 16000, 24000, 32000, 44100, 48000, 96000, 192000, 384000, 882000, 176000,
     )
 
     private val CAF_ID_CTRL: Int = computeCafId('C', 'T', 'R', 'L')
@@ -101,13 +103,14 @@ object SynopsysUsbProtocol {
                 hidInterfaceIndex,
                 rx,
                 rx.size,
-                50,
+                TIMEOUT_MS,
             )
-            if (!isStillConnected()) return null
+            // Abort immediately on USB stall / I/O error instead of continuing to flash commit.
+            if (read < 0 || !isStillConnected()) return null
             if (read >= 10 && isExecuteSuccess(rx, read, cmdId)) {
                 return rx.copyOf(read)
             }
-            return if (isStillConnected()) ByteArray(0) else null
+            return ByteArray(0)
         }
 
         val deadline = System.currentTimeMillis() + 1500L
@@ -191,6 +194,9 @@ object SynopsysUsbProtocol {
     internal fun buildEnableEqWords(enabled: Boolean = true): LongArray =
         LongArray(13).apply { this[0] = if (enabled) 1L else 0L }
 
+    internal fun buildUnbypassEqWords(): LongArray =
+        LongArray(13).apply { this[0] = 0L }
+
     internal fun buildSaveParamWords(bandIndex1Based: Int, band: PeEqCodec.Band): LongArray {
         val clean = sanitizeBand(band)
         val qQ8 = (clean.q * 256.0).toLong()
@@ -210,7 +216,7 @@ object SynopsysUsbProtocol {
         bandIndex1Based: Int,
         coeff: PeEqCodec.Freeman3BiquadCoeffs,
     ): LongArray = LongArray(13).apply {
-        this[0] = sampleRateIndex.toLong() // 4..8 = 32000..96000 Hz
+        this[0] = sampleRateIndex.toLong() // 4..8 = 44100..384000 Hz
         this[1] = bandIndex1Based.toLong()
         this[2] = coeff.gainShift.toLong()
         this[3] = coeff.b0.toLong()
@@ -249,6 +255,31 @@ object SynopsysUsbProtocol {
         ) != null
     }
 
+    fun commitEqToFlash(
+        conn: UsbDeviceConnection,
+        hidInterfaceIndex: Int,
+        isStillConnected: () -> Boolean = { true },
+    ): Boolean = executeCommand(
+        conn,
+        hidInterfaceIndex,
+        CMD_SAVE_EQ_FLASH,
+        buildSaveCommitWords(),
+        isStillConnected = isStillConnected,
+    ) != null
+
+    fun setEqEnabled(
+        conn: UsbDeviceConnection,
+        hidInterfaceIndex: Int,
+        enabled: Boolean,
+        isStillConnected: () -> Boolean = { true },
+    ): Boolean = executeCommand(
+        conn,
+        hidInterfaceIndex,
+        CMD_SET_EQ_ENABLE,
+        buildEnableEqWords(enabled),
+        isStillConnected = isStillConnected,
+    ) != null
+
     fun readEqProfileFromFlash(
         conn: UsbDeviceConnection,
         hidInterfaceIndex: Int,
@@ -266,7 +297,7 @@ object SynopsysUsbProtocol {
             val filterWire = readInt32LE(rx, 26)
             val rawGain = readInt32LE(rx, 30)
             val signedGain24 = (rawGain shl 8) shr 8
-            val gainDb = (signedGain24 / 256f).coerceIn(-12f, 12f)
+            val gainDb = (signedGain24 / 256f).coerceIn(-12f, 18f)
             bands.add(
                 PeEqCodec.Band(
                     freq = freq,
@@ -281,7 +312,7 @@ object SynopsysUsbProtocol {
 
     private fun sanitizeBand(band: PeEqCodec.Band): PeEqCodec.Band = band.copy(
         freq = band.freq.coerceIn(20, 20000),
-        gainDb = if (band.gainDb.isFinite()) band.gainDb.coerceIn(-12f, 12f) else 0f,
+        gainDb = if (band.gainDb.isFinite()) band.gainDb.coerceIn(-12f, 18f) else 0f,
         q = if (band.q.isFinite()) band.q.coerceIn(0.2f, 12f) else 0.707f,
     )
 
@@ -292,10 +323,27 @@ object SynopsysUsbProtocol {
         bandCount: Int = 9,
         isStillConnected: () -> Boolean = { true },
     ): Boolean {
-        val fitted = PeEqCodec.fitBandCount(profile, bandCount)
+        // Match Freeman3 live write sequence: enable EQ (0xBC=1), clear CFG bypass (0xBB=0),
+        // then write live biquad coefficients (0xBE) for all 9 DSP slots (padding unused slots flat).
+        if (!isStillConnected()) return false
+        if (executeCommand(conn, hidInterfaceIndex, CMD_SET_EQ_ENABLE, buildEnableEqWords(true), isStillConnected = isStillConnected) == null) {
+            return false
+        }
+        if (executeCommand(conn, hidInterfaceIndex, CMD_SET_EQ_CFG_BYPASS, buildUnbypassEqWords(), isStillConnected = isStillConnected) == null) {
+            return false
+        }
+
+        val activeCount = bandCount.coerceIn(1, FLASH_BAND_COUNT)
+        val fitted = PeEqCodec.fitBandCount(profile, activeCount)
+        val paddedBands = ArrayList<PeEqCodec.Band>(FLASH_BAND_COUNT).apply {
+            addAll(fitted.bands.take(activeCount))
+            while (size < FLASH_BAND_COUNT) {
+                add(PeEqCodec.Band(freq = 1000, gainDb = 0f, q = 1.0f))
+            }
+        }
         val sampleRate = readCurrentSampleRate(conn, hidInterfaceIndex, isStillConnected).toDouble()
-        for (i in fitted.bands.indices) {
-            val band = sanitizeBand(fitted.bands[i])
+        for (i in paddedBands.indices) {
+            val band = sanitizeBand(paddedBands[i])
             val coeff = PeEqCodec.encodeFreeman3Biquad(band, sampleRate)
             val words = LongArray(13).apply {
                 this[0] = 0L
@@ -311,15 +359,7 @@ object SynopsysUsbProtocol {
                 return false
             }
         }
-        // Enable Freeman3 EQ (CMD 0xBC, words[0] = 1L)
-        if (!isStillConnected()) return false
-        return executeCommand(
-            conn,
-            hidInterfaceIndex,
-            CMD_SET_EQ_ENABLE,
-            buildEnableEqWords(true),
-            isStillConnected = isStillConnected,
-        ) != null
+        return isStillConnected()
     }
 
     fun saveEqToFlash(
@@ -329,22 +369,31 @@ object SynopsysUsbProtocol {
         bandCount: Int = 9,
         isStillConnected: () -> Boolean = { true },
     ): Boolean {
-        val fitted = PeEqCodec.fitBandCount(profile, bandCount)
+        val activeCount = bandCount.coerceIn(1, FLASH_BAND_COUNT)
+        val fitted = PeEqCodec.fitBandCount(profile, activeCount)
+        // Always write all 9 flash slots so unused bands (e.g. 6..9 on 5-band models) are cleared
+        // to unity and the firmware observes the expected final record at band == 9, srIdx == 8.
+        val paddedBands = ArrayList<PeEqCodec.Band>(FLASH_BAND_COUNT).apply {
+            addAll(fitted.bands.take(activeCount))
+            while (size < FLASH_BAND_COUNT) {
+                add(PeEqCodec.Band(freq = 1000, gainDb = 0f, q = 1.0f))
+            }
+        }
 
-        // 1. Write user EQ parameters for each band (words[0] = 0L)
-        for (i in fitted.bands.indices) {
-            val words = buildSaveParamWords(bandIndex1Based = i + 1, band = fitted.bands[i])
+        // 1. Write user EQ parameters for all 9 bands (words[0] = 0L)
+        for (i in paddedBands.indices) {
+            val words = buildSaveParamWords(bandIndex1Based = i + 1, band = paddedBands[i])
             if (executeCommand(conn, hidInterfaceIndex, CMD_SAVE_EQ_FLASH, words, isStillConnected = isStillConnected) == null) return false
         }
 
-        // 2. Write computed biquad coefficients for each band across all 5 Freeman3 sample rates (4..8: 32..96 kHz)
-        for (i in fitted.bands.indices) {
-            val band = sanitizeBand(fitted.bands[i])
+        // 2. Write computed biquad coefficients across all 5 Freeman3 sample rates (4..8: 44.1..384 kHz)
+        for (i in paddedBands.indices) {
+            val band = sanitizeBand(paddedBands[i])
             for (srIdx in FLASH_SR_INDEX_MIN..FLASH_SR_INDEX_MAX) {
                 val sampleRate = FREQ_SAMPLE_RATE[srIdx].toDouble()
                 val coeff = PeEqCodec.encodeFreeman3Biquad(band, sampleRate)
                 val words = buildSaveCoeffWords(srIdx, i + 1, coeff)
-                val isLastCoeff = (i == fitted.bands.lastIndex && srIdx == FLASH_SR_INDEX_MAX)
+                val isLastCoeff = (i == paddedBands.lastIndex && srIdx == FLASH_SR_INDEX_MAX)
                 if (executeCommand(conn, hidInterfaceIndex, CMD_SAVE_EQ_FLASH, words, waitForReply = isLastCoeff, isStillConnected = isStillConnected) == null) {
                     return false
                 }
@@ -352,7 +401,7 @@ object SynopsysUsbProtocol {
         }
 
         // 3. Commit flash write (words[0] = 0xFFL)
-        return executeCommand(conn, hidInterfaceIndex, CMD_SAVE_EQ_FLASH, buildSaveCommitWords(), isStillConnected = isStillConnected) != null
+        return commitEqToFlash(conn, hidInterfaceIndex, isStillConnected)
     }
 
     private fun writeInt32LE(buf: ByteArray, offset: Int, v: Int) {

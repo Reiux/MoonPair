@@ -74,7 +74,6 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -133,12 +132,16 @@ import androidx.compose.ui.window.DialogProperties
 import com.reiux.moonpair.R
 import com.reiux.moonpair.bluetooth.AncMode
 import com.reiux.moonpair.bluetooth.BluetoothMonitorService
+import com.reiux.moonpair.bluetooth.MoondropStateStore
 import com.reiux.moonpair.prefs.AppPreferences
 import com.reiux.moonpair.prefs.AppThemeStyle
 import com.reiux.moonpair.prefs.LocaleHelper
 import com.reiux.moonpair.prefs.PerAppProfileRule
 import com.reiux.moonpair.prefs.SavedEqPreset
 import com.reiux.moonpair.service.PerAppProfileMonitor
+import com.reiux.moonpair.service.SceneAutomationEngine
+import com.reiux.moonpair.ui.components.ThemedSelectableChip
+import com.reiux.moonpair.usb.UsbEchoAClient
 import com.reiux.moonpair.ui.components.AppThemeBackdrop
 import com.reiux.moonpair.ui.components.ExpressiveSearchBar
 import com.reiux.moonpair.ui.components.ExpressiveSwitch
@@ -430,7 +433,9 @@ private fun PerAppProfilesScreen(
                     onClick = { onToggleEnabled(!enabled) },
                     shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.extraLarge),
                 ) {
                     Row(
                         modifier = Modifier
@@ -560,6 +565,164 @@ private fun PerAppProfilesScreen(
                             checked = enabled,
                             onCheckedChange = onToggleEnabled,
                         )
+                    }
+                }
+            }
+        }
+
+        // Behavior switches (Keep active while playing + Switch during calls) matching the active theme symmetrically
+        item {
+            val sceneSettings by AppPreferences.settings.collectAsState()
+            val onToggleVoice: (Boolean) -> Unit = { next ->
+                AppPreferences.setVoiceCallAutoSceneEnabled(context, next)
+                if (next) PerAppProfileMonitor.start(context)
+            }
+            if (isHyperOs) {
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = tokens.cardRadius,
+                    insideMargin = PaddingValues(0.dp),
+                    colors = MiuixCardDefaults.defaultColors(color = tokens.card),
+                ) {
+                    SuperSwitch(
+                        checked = sceneSettings.playbackGraceHoldEnabled,
+                        onCheckedChange = { AppPreferences.setPlaybackGraceHoldEnabled(context, it) },
+                        title = stringResource(R.string.scene_playback_grace_title),
+                        summary = stringResource(R.string.scene_playback_grace_sub),
+                    )
+                    SuperSwitch(
+                        checked = sceneSettings.voiceCallAutoSceneEnabled,
+                        onCheckedChange = onToggleVoice,
+                        title = stringResource(R.string.scene_voice_call_title),
+                        summary = stringResource(R.string.scene_voice_call_sub),
+                    )
+                }
+            } else if (isExpressive) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Surface(
+                        onClick = { AppPreferences.setPlaybackGraceHoldEnabled(context, !sceneSettings.playbackGraceHoldEnabled) },
+                        shape = topShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth().clip(topShape),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.scene_playback_grace_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scene_playback_grace_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = sceneSettings.playbackGraceHoldEnabled,
+                                onCheckedChange = { AppPreferences.setPlaybackGraceHoldEnabled(context, it) },
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onToggleVoice(!sceneSettings.voiceCallAutoSceneEnabled) },
+                        shape = botShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth().clip(botShape),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.scene_voice_call_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scene_voice_call_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = sceneSettings.voiceCallAutoSceneEnabled,
+                                onCheckedChange = onToggleVoice,
+                            )
+                        }
+                    }
+                }
+            } else {
+                ThemedCard(
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(topStart = tokens.cardRadius, topEnd = tokens.cardRadius))
+                                .clickable(role = Role.Switch) {
+                                    AppPreferences.setPlaybackGraceHoldEnabled(context, !sceneSettings.playbackGraceHoldEnabled)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isMonolith) stringResource(R.string.scene_playback_grace_title).uppercase() else stringResource(R.string.scene_playback_grace_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                    ),
+                                    color = tokens.fgPrimary,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scene_playback_grace_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.fgSecondary,
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = sceneSettings.playbackGraceHoldEnabled,
+                                onCheckedChange = { AppPreferences.setPlaybackGraceHoldEnabled(context, it) },
+                            )
+                        }
+                        HorizontalDivider(color = tokens.border.copy(alpha = 0.35f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(bottomStart = tokens.cardRadius, bottomEnd = tokens.cardRadius))
+                                .clickable(role = Role.Switch) { onToggleVoice(!sceneSettings.voiceCallAutoSceneEnabled) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isMonolith) stringResource(R.string.scene_voice_call_title).uppercase() else stringResource(R.string.scene_voice_call_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = if (isMonolith) JetBrainsMonoFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                                    ),
+                                    color = tokens.fgPrimary,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scene_voice_call_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.fgSecondary,
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = sceneSettings.voiceCallAutoSceneEnabled,
+                                onCheckedChange = onToggleVoice,
+                            )
+                        }
                     }
                 }
             }
@@ -885,7 +1048,9 @@ private fun PerAppProfilesScreen(
                                 onClick = { editingRule = rule },
                                 shape = shape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape),
                             ) {
                                 RuleRowContent(
                                     rule = rule,
@@ -1130,12 +1295,14 @@ private fun PerAppProfilesScreen(
                             }
                         }
                         AppThemeStyle.MONOLITH -> {
+                            val monolithFabShape = RoundedCornerShape(10.dp)
                             Surface(
                                 onClick = { showAppPicker = true },
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFD71921),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                shape = monolithFabShape,
+                                color = tokens.accent,
+                                border = BorderStroke(1.dp, tokens.accentOn.copy(alpha = 0.16f)),
                                 shadowElevation = 0.dp,
+                                modifier = Modifier.clip(monolithFabShape),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -1145,7 +1312,7 @@ private fun PerAppProfilesScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = tokens.accentOn,
                                         modifier = Modifier.size(19.dp),
                                     )
                                     Text(
@@ -1155,7 +1322,7 @@ private fun PerAppProfilesScreen(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.6.sp,
                                         ),
-                                        color = Color.White,
+                                        color = tokens.accentOn,
                                         maxLines = 1,
                                     )
                                 }
@@ -1426,88 +1593,48 @@ private fun RuleRowContent(
         }
         if (isExpressive) {
             IconButton(
-                onClick = onEdit,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = if (posture.isCompactWidth) Modifier.size(36.dp) else Modifier,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.cd_edit_rule),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = if (posture.isCompactWidth) Modifier.size(18.dp) else Modifier,
-                )
-            }
-            IconButton(
                 onClick = onDelete,
                 shapes = IconButtonDefaults.shapes(),
-                modifier = if (posture.isCompactWidth) Modifier.size(36.dp) else Modifier,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(R.string.cd_delete_rule),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = if (posture.isCompactWidth) Modifier.size(18.dp) else Modifier,
                 )
             }
         } else if (isHyperOs) {
             MiuixIconButton(
-                onClick = onEdit,
-                modifier = if (posture.isCompactWidth) Modifier.size(36.dp) else Modifier,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.cd_edit_rule),
-                    tint = tokens.accent,
-                    modifier = if (posture.isCompactWidth) Modifier.size(18.dp) else Modifier,
-                )
-            }
-            MiuixIconButton(
                 onClick = onDelete,
-                modifier = if (posture.isCompactWidth) Modifier.size(36.dp) else Modifier,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(R.string.cd_delete_rule),
                     tint = tokens.fgMuted,
-                    modifier = if (posture.isCompactWidth) Modifier.size(18.dp) else Modifier,
                 )
             }
         } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val deleteShape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(deleteShape)
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    onClick = onEdit,
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isMonolith) Color.Transparent else tokens.track,
-                    border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                    modifier = Modifier.size(34.dp),
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(deleteShape)
+                        .background(if (isMonolith) Color.Transparent else tokens.track)
+                        .border(if (isMonolith) 1.dp else 0.5.dp, tokens.border, deleteShape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.cd_edit_rule),
-                            tint = tokens.accent,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                }
-                Surface(
-                    onClick = onDelete,
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isMonolith) Color.Transparent else tokens.track,
-                    border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_rule),
-                            tint = tokens.fgMuted,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.cd_delete_rule),
+                        tint = tokens.fgMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
@@ -1640,19 +1767,22 @@ private fun AppPickerBottomSheet(
                         )
                     }
                     if (query.isNotEmpty()) {
+                        val clearShape = RoundedCornerShape(8.dp)
                         Surface(
                             onClick = { query = "" },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = clearShape,
                             color = if (isMonolith) Color.Transparent else tokens.card,
                             border = BorderStroke(if (isMonolith) 1.dp else 0.5.dp, tokens.border),
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(clearShape),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.action_clear_search),
                                     tint = tokens.fgSecondary,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
@@ -1714,7 +1844,9 @@ private fun AppPickerBottomSheet(
                             AppThemeStyle.STUDIO -> BorderStroke(0.5.dp, if (alreadyAdded) tokens.accent.copy(alpha = 0.45f) else tokens.border)
                             AppThemeStyle.MONOLITH -> BorderStroke(1.dp, if (alreadyAdded) tokens.accent.copy(alpha = 0.45f) else tokens.border)
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1852,26 +1984,7 @@ private fun AppPickerBottomSheet(
             )
         },
         containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerHigh else tokens.cardElevated,
-        dragHandle = if (isWide) null else {
-            if (isExpressive) {
-                {
-                    BottomSheetDefaults.DragHandle(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-            } else {
-                {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 12.dp, bottom = 6.dp)
-                            .width(36.dp)
-                            .height(if (isMonolith) 3.dp else 2.dp)
-                            .clip(RoundedCornerShape(if (isMonolith) 1.5.dp else 1.dp))
-                            .background(tokens.border),
-                    )
-                }
-            }
-        },
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
@@ -1883,6 +1996,9 @@ private fun AppPickerBottomSheet(
                 .padding(top = if (isWide) 14.dp else 0.dp, bottom = if (isWide) 16.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (isWide) 10.dp else 12.dp),
         ) {
+            if (!isWide) {
+                com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1964,16 +2080,44 @@ private fun RuleEditorDialog(
         (posture.screenHeightDp * 0.46f).dp.coerceIn(150.dp, 420.dp)
     }
 
+    val devState by MoondropStateStore.state.collectAsState()
+    val appSettings by AppPreferences.settings.collectAsState()
+    val currentDeviceKey = remember(devState.macAddress, devState.isUsbDevice) {
+        if (devState.isUsbDevice) UsbEchoAClient.currentStableDacKey() ?: devState.macAddress
+        else devState.macAddress.ifBlank { null }
+    }
+    val activeRigId = remember(devState.isUsbDevice, currentDeviceKey, appSettings.activeRigIdByDac) {
+        if (devState.isUsbDevice && currentDeviceKey != null) appSettings.activeRigIdByDac[currentDeviceKey] else null
+    }
+
     var selectedAnc by remember(initial) { mutableStateOf(initial.ancModeName) }
     var selectedPresetId by remember(initial) { mutableStateOf(initial.eqPresetId) }
+    var eqFlatBypass by remember(initial) { mutableStateOf(initial.eqFlatBypass) }
+    var selectedScopeKey by remember(initial) { mutableStateOf(initial.deviceScopeKey) }
+    var selectedBtSpatial by remember(initial) { mutableStateOf(initial.btSpatialEnabled) }
+    var selectedBtBass by remember(initial) { mutableStateOf(initial.btDynamicBassEnabled) }
+    var selectedUsbAmp by remember(initial) { mutableStateOf(initial.usbAmpMode) }
+    var selectedUsbMicMon by remember(initial) { mutableStateOf(initial.usbMicMonitor) }
     var revertOnExit by remember(initial) { mutableStateOf(initial.revertOnExit) }
 
-    val ancOptions = listOf(
-        null to stringResource(R.string.per_app_keep),
-        AncMode.ANC.name to stringResource(AncMode.ANC.labelRes),
-        AncMode.NORMAL.name to stringResource(AncMode.NORMAL.labelRes),
-        AncMode.TRANSPARENCY.name to stringResource(R.string.anc_transparency_short),
-    )
+    val supportedAncForEditor = remember(devState.isConnected, devState.isUsbDevice, devState.effectiveSupportedAncModes) {
+        if (devState.isConnected && !devState.isUsbDevice && devState.effectiveSupportedAncModes.isNotEmpty()) {
+            devState.effectiveSupportedAncModes
+        } else {
+            listOf(AncMode.ANC, AncMode.NORMAL, AncMode.TRANSPARENCY)
+        }
+    }
+    val ancOptions = buildList<Pair<String?, String>> {
+        add(null to stringResource(R.string.per_app_keep))
+        supportedAncForEditor.forEach { mode ->
+            val label = if (mode == AncMode.TRANSPARENCY) {
+                stringResource(R.string.anc_transparency_short)
+            } else {
+                stringResource(mode.labelRes)
+            }
+            add(mode.name to label)
+        }
+    }
 
     val noiseControlSection: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2047,9 +2191,10 @@ private fun RuleEditorDialog(
                             ) {
                                 row.forEach { (code, label) ->
                                     val isSelected = selectedAnc == code
+                                    val ancTileShape = if (isHyperOs) miuixShape(tokens.innerRadius) else RoundedCornerShape(tokens.innerRadius)
                                     Surface(
                                         onClick = { selectedAnc = code },
-                                        shape = if (isHyperOs) miuixShape(tokens.innerRadius) else RoundedCornerShape(tokens.innerRadius),
+                                        shape = ancTileShape,
                                         color = if (isSelected) tokens.accent else tokens.track,
                                         border = when {
                                             isHyperOs && !isSelected -> null
@@ -2060,7 +2205,8 @@ private fun RuleEditorDialog(
                                         },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(38.dp),
+                                            .height(44.dp)
+                                            .clip(ancTileShape),
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -2079,6 +2225,7 @@ private fun RuleEditorDialog(
                                         }
                                     }
                                 }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -2164,8 +2311,11 @@ private fun RuleEditorDialog(
                     color = if (isExpressive) MaterialTheme.colorScheme.onSurfaceVariant else tokens.fgSecondary,
                 )
             } else {
-                val eqChoices = listOf<Pair<String?, String>>(null to stringResource(R.string.per_app_eq_no_change)) +
-                    savedPresets.take(6).map { it.id to it.name }
+                val flatSentinel = "__flat_bypass__"
+                val eqChoices = listOf<Pair<String?, String>>(
+                    null to stringResource(R.string.per_app_eq_no_change),
+                    flatSentinel to stringResource(R.string.scene_eq_flat_bypass),
+                ) + savedPresets.map { it.id to it.name }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     eqChoices.chunked(2).forEach { row ->
                         if (isExpressive) {
@@ -2175,7 +2325,7 @@ private fun RuleEditorDialog(
                                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                             ) {
                                 row.forEachIndexed { idx, (id, label) ->
-                                    val isSelected = selectedPresetId == id
+                                    val isSelected = if (id == flatSentinel) eqFlatBypass else (!eqFlatBypass && selectedPresetId == id)
                                     customItem(
                                         buttonGroupContent = {
                                             val shapes = when {
@@ -2187,7 +2337,15 @@ private fun RuleEditorDialog(
                                             val interactionSource = remember { MutableInteractionSource() }
                                             ToggleButton(
                                                 checked = isSelected,
-                                                onCheckedChange = { selectedPresetId = id },
+                                                onCheckedChange = {
+                                                    if (id == flatSentinel) {
+                                                        eqFlatBypass = true
+                                                        selectedPresetId = null
+                                                    } else {
+                                                        eqFlatBypass = false
+                                                        selectedPresetId = id
+                                                    }
+                                                },
                                                 shapes = shapes,
                                                 interactionSource = interactionSource,
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
@@ -2218,10 +2376,19 @@ private fun RuleEditorDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 row.forEach { (id, label) ->
-                                    val isSelected = selectedPresetId == id
+                                    val isSelected = if (id == flatSentinel) eqFlatBypass else (!eqFlatBypass && selectedPresetId == id)
+                                    val tileShape = if (isHyperOs) miuixShape(tokens.innerRadius) else RoundedCornerShape(tokens.innerRadius)
                                     Surface(
-                                        onClick = { selectedPresetId = id },
-                                        shape = if (isHyperOs) miuixShape(tokens.innerRadius) else RoundedCornerShape(tokens.innerRadius),
+                                        onClick = {
+                                            if (id == flatSentinel) {
+                                                eqFlatBypass = true
+                                                selectedPresetId = null
+                                            } else {
+                                                eqFlatBypass = false
+                                                selectedPresetId = id
+                                            }
+                                        },
+                                        shape = tileShape,
                                         color = if (isSelected) tokens.accent else tokens.track,
                                         border = when {
                                             isHyperOs && !isSelected -> null
@@ -2232,7 +2399,8 @@ private fun RuleEditorDialog(
                                         },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(38.dp),
+                                            .height(44.dp)
+                                            .clip(tileShape),
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -2261,6 +2429,93 @@ private fun RuleEditorDialog(
     }
 
     val revertSection: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Only show Device / Rig Scope when the user actually has >1 device or an IEM Rig
+            val showScopeSelector = (devState.knownDevices.size > 1 || appSettings.iemRigs.isNotEmpty()) && currentDeviceKey != null
+            if (showScopeSelector) {
+                Text(
+                    text = if (isMonolith) stringResource(R.string.scene_scope_section).uppercase() else stringResource(R.string.scene_scope_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isExpressive) MaterialTheme.colorScheme.primary else tokens.accent,
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ThemedSelectableChip(
+                        label = stringResource(R.string.scene_scope_all),
+                        selected = selectedScopeKey == null,
+                        onClick = { selectedScopeKey = null },
+                    )
+                    ThemedSelectableChip(
+                        label = stringResource(R.string.scene_scope_current_device),
+                        selected = selectedScopeKey == currentDeviceKey,
+                        onClick = { selectedScopeKey = currentDeviceKey },
+                    )
+                    if (activeRigId != null) {
+                        val rigScope = SceneAutomationEngine.rigScopeKey(activeRigId)
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.scene_scope_active_rig),
+                            selected = selectedScopeKey == rigScope,
+                            onClick = { selectedScopeKey = rigScope },
+                        )
+                    }
+                }
+            }
+
+            // Extra capability-filtered BT/USB actions (only shown when connected device supports them)
+            val showExtraActions = devState.isConnected && (
+                (!devState.isUsbDevice && (devState.supportsSpatial || devState.effectiveDynamicBassSupported)) ||
+                    (devState.isUsbDevice && (devState.usbCapabilities.supportsAmpMode || devState.usbCapabilities.supportsMicMonitor))
+                )
+            if (showExtraActions) {
+                Text(
+                    text = if (isMonolith) stringResource(R.string.scene_extra_actions).uppercase() else stringResource(R.string.scene_extra_actions),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isExpressive) MaterialTheme.colorScheme.primary else tokens.accent,
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!devState.isUsbDevice && devState.supportsSpatial) {
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.device_spatial_audio),
+                            selected = selectedBtSpatial == true,
+                            onClick = { selectedBtSpatial = if (selectedBtSpatial == true) null else true },
+                        )
+                    }
+                    if (!devState.isUsbDevice && devState.effectiveDynamicBassSupported) {
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.dynamic_bass_title),
+                            selected = selectedBtBass == true,
+                            onClick = { selectedBtBass = if (selectedBtBass == true) null else true },
+                        )
+                    }
+                    if (devState.isUsbDevice && devState.usbCapabilities.supportsAmpMode) {
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.amp_mode_class_ab),
+                            selected = selectedUsbAmp == 1,
+                            onClick = { selectedUsbAmp = if (selectedUsbAmp == 1) null else 1 },
+                        )
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.amp_mode_class_h),
+                            selected = selectedUsbAmp == 0,
+                            onClick = { selectedUsbAmp = if (selectedUsbAmp == 0) null else 0 },
+                        )
+                    }
+                    if (devState.isUsbDevice && devState.usbCapabilities.supportsMicMonitor) {
+                        ThemedSelectableChip(
+                            label = stringResource(R.string.tile_mic_monitor),
+                            selected = selectedUsbMicMon == true,
+                            onClick = { selectedUsbMicMon = if (selectedUsbMicMon == true) null else true },
+                        )
+                    }
+                }
+            }
+
         if (isHyperOs) {
             MiuixCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -2310,6 +2565,7 @@ private fun RuleEditorDialog(
                 Spacer(Modifier.width(8.dp))
                 ExpressiveSwitch(checked = revertOnExit, onCheckedChange = { revertOnExit = it })
             }
+        }
         }
     }
 
@@ -2378,11 +2634,18 @@ private fun RuleEditorDialog(
                 initial.copy(
                     ancModeName = selectedAnc,
                     eqPresetId = selectedPresetId,
+                    eqFlatBypass = eqFlatBypass,
+                    deviceScopeKey = selectedScopeKey,
+                    btSpatialEnabled = selectedBtSpatial,
+                    btDynamicBassEnabled = selectedBtBass,
+                    usbAmpMode = selectedUsbAmp,
+                    usbMicMonitor = selectedUsbMicMon,
                     revertOnExit = revertOnExit,
                 ),
             )
         }
-        val canSave = selectedAnc != null || selectedPresetId != null
+        val canSave = selectedAnc != null || selectedPresetId != null || eqFlatBypass ||
+            selectedBtSpatial != null || selectedBtBass != null || selectedUsbAmp != null || selectedUsbMicMon != null
         DeskAwareWindowDialog(
             show = show,
             title = initial.appLabel,
@@ -2462,11 +2725,18 @@ private fun RuleEditorDialog(
             initial.copy(
                 ancModeName = selectedAnc,
                 eqPresetId = selectedPresetId,
+                eqFlatBypass = eqFlatBypass,
+                deviceScopeKey = selectedScopeKey,
+                btSpatialEnabled = selectedBtSpatial,
+                btDynamicBassEnabled = selectedBtBass,
+                usbAmpMode = selectedUsbAmp,
+                usbMicMonitor = selectedUsbMicMon,
                 revertOnExit = revertOnExit,
             ),
         )
     }
-    val canSave = selectedAnc != null || selectedPresetId != null
+    val canSave = selectedAnc != null || selectedPresetId != null || eqFlatBypass ||
+        selectedBtSpatial != null || selectedBtBass != null || selectedUsbAmp != null || selectedUsbMicMon != null
 
     if (isExpressive) {
         AlertDialog(
@@ -2657,14 +2927,14 @@ private fun RuleEditorDialog(
                     ThemedSecondaryButton(
                         text = stringResource(R.string.action_cancel),
                         onClick = onDismiss,
-                        height = 40.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                     ThemedPrimaryButton(
                         text = stringResource(R.string.per_app_save_rule),
                         onClick = saveAction,
                         enabled = canSave,
-                        height = 40.dp,
+                        height = 48.dp,
                         modifier = Modifier.weight(1f),
                     )
                 }

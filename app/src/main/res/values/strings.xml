@@ -51,7 +51,6 @@
     <string name="status_connected_protocol">Connected · %1$s</string>
     <string name="status_live_demo">Live Demo · %1$s</string>
     <string name="status_simulated_preview">Simulated Preview</string>
-    <string name="status_syncing">Syncing</string>
     <string name="status_ready">Ready</string>
     <string name="status_demo">Demo</string>
     <string name="status_usb_c">USB-C</string>
@@ -88,20 +87,20 @@
     <string name="gain_high_full">High Gain</string>
 
     <string name="filter_fast_ll_title">Fast · Low Latency</string>
-    <string name="filter_fast_ll_desc">Rich and warm, suited for vocals &amp; relaxed tracks</string>
+    <string name="filter_fast_ll_desc">Warm, smooth roll-off suited for vocals</string>
     <string name="filter_fast_pc_title">Fast · Phase Comp</string>
-    <string name="filter_fast_pc_desc">Natural &amp; punchy for tight, energetic rhythms</string>
+    <string name="filter_fast_pc_desc">Tight, punchy response for rhythmic tracks</string>
     <string name="filter_slow_ll_title">Slow · Low Latency</string>
-    <string name="filter_slow_ll_desc">Expansive soundstage &amp; detail for orchestral music</string>
+    <string name="filter_slow_ll_desc">Open, gentle roll-off for acoustic and live recordings</string>
     <string name="filter_slow_pc_title">Slow · Phase Comp</string>
-    <string name="filter_slow_pc_desc">Transparent, neutral monitoring presentation</string>
+    <string name="filter_slow_pc_desc">Clean, neutral sound for critical listening</string>
     <string name="filter_nos_title">Non-Oversampling</string>
-    <string name="filter_nos_desc">Pure sample-matched conversion preserving raw transients</string>
+    <string name="filter_nos_desc">Bypasses digital oversampling for direct playback</string>
 
     <string name="led_always_on">Always On</string>
-    <string name="led_always_on_desc">Indicator light stays illuminated</string>
+    <string name="led_always_on_desc">Indicator light stays on</string>
     <string name="led_auto_on">Auto-On</string>
-    <string name="led_auto_on_desc">Off now; turns back on next power cycle</string>
+    <string name="led_auto_on_desc">Off now; turns back on next time it connects</string>
     <string name="led_always_off">Always Off</string>
     <string name="led_always_off_desc">Indicator light stays off</string>
 
@@ -142,7 +141,6 @@
     <string name="usb_permission_needed_sub">Plugged in via USB-C. Grant permission to adjust EQ and hardware settings.</string>
     <string name="usb_grant_access">Grant USB Access</string>
     <string name="popup_usb_access_needed">USB-C · Access needed</string>
-    <string name="popup_grant_access_short">Grant Access</string>
     <string name="nearby_status_ready_to_pair">Nearby · Ready to pair</string>
     <string name="nearby_status_ready_to_connect">Nearby · Ready to connect</string>
     <string name="nearby_status_pairing">Pairing…</string>
@@ -151,12 +149,10 @@
     <string name="nearby_action_connect">Connect</string>
     <string name="nearby_action_try_again">Try Again</string>
     <string name="notif_channel_firmware">Firmware Updates</string>
-    <string name="notif_fw_subtext">Firmware Update</string>
     <string name="notif_fw_update_title">Firmware update available</string>
     <string name="notif_fw_compact_body">New firmware available (v%1$s → v%2$s)</string>
     <string name="notif_fw_footer">Update in Moondrop Link</string>
     <string name="notif_fw_action_open_official">Open Moondrop Link</string>
-    <string name="notif_fw_update_body">%1$s v%2$s is available (current: v%3$s). Update via Moondrop Link.</string>
     <string name="snackbar_connect_preview_popup">Connect a Moondrop device to preview the popup</string>
 
     <string name="device_noise_control">Noise Control</string>
@@ -165,7 +161,7 @@
     <string name="device_spatial_audio">Spatial Audio</string>
     <string name="device_head_tracking">Head Tracking</string>
     <string name="device_indicator_led">Indicator LED</string>
-    <string name="device_indicator_led_sub">Toggle earbud status light</string>
+    <string name="device_indicator_led_sub">Toggle status light</string>
 
     <!-- Empty Device State -->
     <string name="empty_device_title">Connect your Moondrop device</string>
@@ -264,51 +260,47 @@
     <string name="dual_device_tile_title">Dual-Device</string>
     <string name="dual_device_connected_count">Connected to %1$d devices</string>
     <string name="dual_device_sub_enabled">Connect to two Bluetooth devices at once</string>
-    <string name="dual_device_single_mode">Single-device mode</string>
     <string name="dual_device_sub_off">Switch between two devices without re-pairing</string>
     <string name="dual_device_connected_hosts">Connected Devices</string>
     <string name="cd_refresh_hosts">Refresh connected devices</string>
     <string name="dual_device_this_host">This device · Connected</string>
     <string name="dual_device_secondary_host">Secondary device · Connected</string>
-    <string name="dual_device_current">Current</string>
-    <string name="dual_device_timeout_label">Time before dual connection closes</string>
+    <string name="dual_device_timeout_label">Disconnect idle device after</string>
     <string name="timeout_min">%1$d min</string>
 
     <!-- USB DAC Controls -->
     <string name="usb_hw_volume">Hardware Volume</string>
-    <string name="usb_hw_volume_sub">Independent DAC hardware gain (0–100)</string>
+    <string name="usb_hw_volume_sub">DAC hardware volume (0–100)</string>
     <string name="cd_lower_hw_vol">Lower hardware volume</string>
     <string name="cd_raise_hw_vol">Raise hardware volume</string>
     <string name="usb_amp_mode">DAC Amplifier Mode</string>
-    <string name="usb_amp_class_h_desc">High Efficiency</string>
-    <string name="usb_amp_class_ab_desc">Pure Linear</string>
     <string name="usb_dac_led">DAC Indicator LED</string>
-    <string name="usb_dac_led_on">Status light illuminated</string>
-    <string name="usb_dac_led_off">Status light turned off</string>
+    <string name="usb_dac_led_on">LED on</string>
+    <string name="usb_dac_led_off">LED off</string>
     <string name="usb_mic_gain">Microphone Gain</string>
-    <string name="usb_mic_gain_sub">Hardware ADC mic gain · saved to flash</string>
+    <string name="usb_mic_gain_sub">Hardware mic gain · saved on device</string>
     <string name="usb_mic_enc">Mic Noise Cancellation (ENC)</string>
     <string name="usb_mic_enc_on">Active during calls &amp; voice chat</string>
     <string name="usb_mic_enc_off">Reduce ambient mic noise</string>
     <string name="usb_mic_monitor">Mic Monitoring (Sidetone)</string>
-    <string name="usb_mic_monitor_on">Live microphone monitoring on</string>
-    <string name="usb_mic_monitor_off">Hear your own voice through earphones</string>
+    <string name="usb_mic_monitor_on">Live mic monitoring on</string>
+    <string name="usb_mic_monitor_off">Hear your own voice while speaking</string>
     <string name="usb_factory_reset_dialog_title">Factory Reset DAC?</string>
-    <string name="usb_factory_reset_dialog_body">Restore %1$s to factory defaults (clears stored PEQ, gain, filter &amp; settings). Lower volume before confirming.</string>
+    <string name="usb_factory_reset_dialog_body">Reset %1$s to factory defaults (clears saved EQ, gain, filter &amp; settings). Lower volume before confirming.</string>
     <string name="usb_eq_post_gain">EQ Post-Gain Boost</string>
-    <string name="usb_eq_post_gain_value">+%1$s dB headroom recovery</string>
+    <string name="usb_eq_post_gain_value">+%1$s dB output boost</string>
     <string name="usb_factory_reset">Factory Reset</string>
-    <string name="usb_factory_reset_sub">Restore DAC flash &amp; DSP to factory defaults</string>
+    <string name="usb_factory_reset_sub">Reset EQ and DAC settings to defaults</string>
     <string name="usb_dac_filter">DAC Digital Filter</string>
     <string name="usb_channel_balance">Channel Balance</string>
-    <string name="usb_balance_left">Left +%1$d (Right attenuated)</string>
-    <string name="usb_balance_right">Right +%1$d (Left attenuated)</string>
+    <string name="usb_balance_left">Left +%1$d (quieter right)</string>
+    <string name="usb_balance_right">Right +%1$d (quieter left)</string>
     <string name="usb_balance_center">Centered (0 dB)</string>
     <string name="usb_balance_center_btn">Center</string>
 
     <!-- Settings Tab & Appearance & Language -->
     <string name="settings_finish_setup">Finish Setup</string>
-    <string name="settings_finish_setup_desc">Grant missing permissions so MoonPair can connect to earbuds and display the connection sheet.</string>
+    <string name="settings_finish_setup_desc">Grant missing permissions so MoonPair can connect to your devices and show the connection sheet.</string>
     <string name="settings_allow_bluetooth">Allow Bluetooth</string>
     <string name="settings_allow_overlay">Allow Overlay</string>
     <string name="settings_bg_restricted_title">Background usage restricted</string>
@@ -324,13 +316,13 @@
     <string name="settings_section_system">System</string>
 
     <string name="theme_expressive_label">Material Expressive</string>
-    <string name="theme_expressive_sub">Native Android Monet &amp; playful geometry</string>
+    <string name="theme_expressive_sub">Dynamic Material colors with rounded shapes</string>
     <string name="theme_studio_label">Acoustic Studio</string>
-    <string name="theme_studio_sub">Precision hi-fi slate, atmospheric wash &amp; studio glow</string>
+    <string name="theme_studio_sub">Dark hi-fi slate with subtle metallic accents</string>
     <string name="theme_monolith_label">Monolith</string>
-    <string name="theme_monolith_sub">Industrial monochrome, dot-matrix &amp; crimson accents</string>
+    <string name="theme_monolith_sub">Monochrome dot-matrix style with red accents</string>
     <string name="theme_hyperos_label">HyperOS</string>
-    <string name="theme_hyperos_sub">Smooth squircles, electric blue &amp; Miuix spring motion</string>
+    <string name="theme_hyperos_sub">Smooth squircles, blue accents &amp; spring motion</string>
     <string name="theme_accent_champagne">Champagne Gold</string>
     <string name="theme_accent_cyan">Studio Cyan</string>
     <string name="theme_mode_label">Theme Mode</string>
@@ -341,8 +333,10 @@
     <string name="theme_amoled_sub_dark">Use true black backgrounds in dark mode</string>
     <string name="theme_amoled_sub_light">Switch to Dark mode to enable</string>
     <string name="theme_floating_bar_title">Floating Bottom Bar</string>
-    <string name="theme_floating_bar_sub">Use a draggable liquid-glass floating bar instead of the docked Miuix bar</string>
+    <string name="theme_floating_bar_sub">Use a draggable floating glass bar instead of the docked bar</string>
     <string name="theme_floating_bar_sub_legacy">Requires Android 13 or later</string>
+    <string name="theme_lite_visuals_title">Lite visuals</string>
+    <string name="theme_lite_visuals_sub">Skip live glass blur and heavy transitions for smoother scrolling on older phones</string>
 
     <string name="theme_custom_colors_title">Custom Colors</string>
     <string name="theme_custom_colors_sub">Apply Monet dynamic colors, palette style &amp; color spec</string>
@@ -380,7 +374,7 @@
     <string name="settings_popup_hide_lock">Hide on lock screen</string>
     <string name="settings_popup_hide_land">Hide in landscape</string>
     <string name="settings_bg_monitor">Background Monitor</string>
-    <string name="settings_bg_monitor_sub">Listen for earbud connect and disconnect events</string>
+    <string name="settings_bg_monitor_sub">Listen for device connect and disconnect events</string>
     <string name="settings_notif_controls">Notification Controls</string>
     <string name="settings_notif_controls_sub">Show battery and quick controls in the shade</string>
     <string name="settings_per_app_title">Per-App Auto-Profiles</string>
@@ -417,21 +411,23 @@
     <string name="eq_current_response">Current Response</string>
     <string name="eq_tap_refresh_sync">Tap refresh to sync device EQ</string>
     <string name="eq_connect_to_sync">Connect device to sync EQ</string>
-    <string name="cd_sync_eq">Sync EQ from earbuds</string>
+    <string name="cd_sync_eq">Sync EQ from device</string>
     <string name="eq_sound_studio">Sound Studio</string>
     <string name="eq_sound_studio_sub">%1$d-band parametric EQ, Target Library &amp; AutoEQ</string>
     <string name="eq_sound_studio_locked_sub">Connect a device to tune parametric EQ</string>
     <string name="eq_peq_requires_fw">Requires firmware v%1$s or later</string>
     <string name="cd_open_sound_studio">Open Sound Studio</string>
     <string name="eq_pref_test_title">Audio Preference Test</string>
-    <string name="eq_pref_test_sub">5-step blind listening test (EQ1–EQ12)</string>
+    <string name="eq_pref_test_sub">6-round loudness-matched A/B blind test</string>
     <string name="eq_pref_test_locked_sub">Connect a device to run the blind listening test</string>
     <string name="cd_start_pref_test">Start Preference Test</string>
     <string name="cd_connect_to_unlock">Connect a device to unlock</string>
     <string name="eq_usb_hw_dsp_title">%1$s Hardware DSP</string>
-    <string name="eq_usb_hw_dsp_sub">%1$d-band %2$s PEQ · flashes to DAC memory on Apply</string>
+    <string name="eq_usb_hw_dsp_sub">%1$d-band %2$s EQ · saved to DAC on Apply</string>
     <string name="eq_reset_flat">Reset Flat</string>
     <string name="eq_hw_slot">Hardware Slot %1$d</string>
+    <string name="eq_synopsys_slot_custom">Custom (Writable)</string>
+    <string name="eq_synopsys_slot_factory">Factory %1$d</string>
     <string name="eq_built_in_tunings">Built-in Tunings</string>
     <string name="eq_preset_reference">Reference</string>
     <string name="eq_preset_basshead">Basshead</string>
@@ -488,8 +484,11 @@
     <string name="studio_dock_apply">Apply</string>
     <string name="studio_save_preset_title">Save Sound Preset</string>
     <string name="studio_preset_name_label">Preset name</string>
-    <string name="studio_status_adapted">Adapted %1$s (%2$d to %3$d bands)</string>
-    <string name="studio_status_loaded">Loaded %1$s</string>
+    <string name="studio_status_adapted">%1$s loaded (%2$d → %3$d bands)</string>
+    <string name="studio_status_loaded">%1$s loaded</string>
+    <string name="studio_status_imported_exact">Imported %1$d bands</string>
+    <string name="studio_status_imported_downsampled">Imported %1$d bands, matched to %2$d on this device</string>
+    <string name="studio_status_imported_partial">Imported %1$d of %2$d bands</string>
     <string name="studio_live_badge">LIVE</string>
     <string name="studio_target_subtitle">Target: %1$s</string>
     <string name="studio_preamp_subtitle">Preamp %1$s · %2$d bands</string>
@@ -519,26 +518,26 @@
     <string name="eq_source_builtin">Built-in</string>
     <string name="eq_file_too_large">File exceeds %1$d KB limit</string>
     <string name="eq_no_file_picker">No file picker</string>
-    <string name="eq_output_stream_error">Could not open output stream</string>
+    <string name="eq_output_stream_error">Couldn\'t save file</string>
     <string name="pref_step_short">Step %1$d/%2$d</string>
     <string name="pref_stage_mono">STAGE 0%1$d / 0%2$d</string>
-    <string name="studio_apply_usb_title">Save to %1$s Flash?</string>
-    <string name="studio_apply_bt_title">Save to Earbuds?</string>
-    <string name="studio_apply_usb_body">Write this %1$d-band %2$s EQ (preamp %3$s) to %4$s flash memory so it stays saved after unplugging.</string>
-    <string name="studio_apply_bt_body">Save this %1$d-band EQ (auto-preamp %2$s) to your earbuds. Audio may briefly pause.</string>
+    <string name="studio_apply_usb_title">Save to %1$s?</string>
+    <string name="studio_apply_bt_title">Save to Device?</string>
+    <string name="studio_apply_usb_body">Save this %1$d-band %2$s EQ (preamp %3$s) to %4$s so it stays active after unplugging.</string>
+    <string name="studio_apply_bt_body">Save this %1$d-band EQ (auto-preamp %2$s) to your device. Audio may pause briefly.</string>
 
     <string name="studio_guide_1_title">Faders &amp; Precision Entry</string>
     <string name="studio_guide_1_sub">Live hardware preview</string>
     <string name="studio_guide_1_body">Drag any vertical bar up or down to adjust gain while listening. Tap any Gain, Freq, or Q pill to type an exact number with your keyboard. Auto-preamp prevents distortion.</string>
     <string name="studio_guide_2_title">Filter Types</string>
-    <string name="studio_guide_2_sub">Peaking, Low Shelf &amp; High Shelf</string>
-    <string name="studio_guide_2_body">Peaking (PK) boosts or cuts a focused band around your center frequency. Low Shelf (LSQ) and High Shelf (HSQ) lift or reduce all bass below or treble above that point.</string>
+    <string name="studio_guide_2_sub">Peaking, Shelf &amp; Pass Filters</string>
+    <string name="studio_guide_2_body">Peaking (PK) boosts or cuts around one frequency. Low Shelf (LSQ) and High Shelf (HSQ) lift or cut all bass below or treble above that point. Supported USB DACs also offer Low Pass and High Pass filters.</string>
     <string name="studio_guide_3_title">Frequency &amp; Q Factor</string>
     <string name="studio_guide_3_sub">Where and how wide to adjust</string>
     <string name="studio_guide_3_body">20–250 Hz controls bass weight, 250 Hz–4 kHz shapes vocals and mids, and 4–20 kHz adjusts treble detail. Higher Q makes a tighter adjustment; lower Q makes a broader one.</string>
     <string name="studio_guide_4_title">AutoEQ &amp; Squiglink</string>
     <string name="studio_guide_4_sub">Match targets or import .txt files</string>
-    <string name="studio_guide_4_body">Pick a curve from Target Library and tap AutoEQ to fit your bands automatically, or tap the top-right Import button to paste or open any Equalizer APO / Squiglink .txt file.</string>
+    <string name="studio_guide_4_body">Pick a curve from Target Library and tap AutoEQ to fit your bands automatically, or open Studio Tools in the top-right to import or export any Equalizer APO / Squiglink .txt file.</string>
 
     <string name="studio_import_file_empty">Selected file is empty</string>
     <string name="studio_import_no_valid_in_file">No valid Equalizer APO Filter lines found in file</string>
@@ -564,12 +563,9 @@
     <string name="studio_range_q">Range: 0.20 to 12.00</string>
 
     <!-- Audio Preference Test -->
-    <string name="pref_test_step1_body">Start playing your favorite track, then tap Next Step to begin the blind listening test.</string>
     <string name="pref_test_next_step">Next Step</string>
     <string name="pref_test_prev_step">Previous Step</string>
-    <string name="pref_test_compare_body">Compare each option while listening and pick the one that sounds best. Audio may briefly pause while switching.</string>
     <string name="pref_test_done_body">Your preferred sound profile is ready to save.</string>
-    <string name="cd_completed">Completed</string>
 
     <!-- Onboarding -->
     <string name="onboard_welcome_title">Welcome to MoonPair</string>
@@ -621,6 +617,23 @@
     <string name="about_credit_autoeq">Open headphone measurement &amp; target library (MIT)</string>
     <string name="about_credit_materialkolor">Dynamic Material color &amp; palette engine (MIT)</string>
     <string name="about_section_developer">Developer</string>
+    <string name="about_section_help">Help</string>
+    <string name="about_faq_title">Help &amp; FAQ</string>
+    <string name="about_faq_sub">Answers on EQ, USB DACs, Gear Rack &amp; permissions</string>
+    <string name="about_faq_q1">Why can\'t I update firmware in MoonPair?</string>
+    <string name="about_faq_a1">Firmware flashing is risky over unofficial tools. MoonPair notifies you when an update is out, and lets you open Moondrop Link to install it safely.</string>
+    <string name="about_faq_q2">Why are some controls missing for my device?</string>
+    <string name="about_faq_a2">MoonPair only shows controls your hardware and firmware actually support. For example, pure hardware DACs have no onboard EQ, and some USB DACs don\'t have hardware gain steps or extra EQ slots.</string>
+    <string name="about_faq_q3">Why didn\'t my EQ stay saved after unplugging?</string>
+    <string name="about_faq_a3">Live previews in Sound Studio, Gear Rack switches, and Per-App rules apply temporarily so they don\'t wear out your DAC\'s memory. Tap Apply in Sound Studio when you want to save a curve permanently.</string>
+    <string name="about_faq_q4">What does Gear Rack do, and why did my volume drop?</string>
+    <string name="about_faq_a4">Gear Rack saves a profile for each wired IEM or headphone you plug into a USB DAC. If you set a Volume Limit, switching to that IEM automatically lowers volume to stay under your limit. It never turns volume up.</string>
+    <string name="about_faq_q5">How do A, B, and Off work in Sound Studio?</string>
+    <string name="about_faq_a5">A and B hold two separate curves so you can tweak one and compare them back-to-back. Off plays your device\'s un-EQ\'d sound as a reference without changing A or B. Leaving without tapping Apply restores your previous preset.</string>
+    <string name="about_faq_q6">How does the Audio Preference Test work?</string>
+    <string name="about_faq_a6">It walks through 6 quick A/B rounds covering bass, warmth, vocals, and treble. Each pair is volume-matched so a louder option doesn\'t fool your ears into picking it.</string>
+    <string name="about_faq_q7">Why aren\'t popups or Per-App rules working in the background?</string>
+    <string name="about_faq_a7">Android often restricts background apps to save battery. Set MoonPair\'s battery usage to Unrestricted in Android Settings, and make sure Overlay (for popups) and Usage Access (for Per-App rules) are turned on.</string>
     <string name="about_section_credits">Credits &amp; Acknowledgements</string>
     <string name="about_credits_accordion_title">Open-Source Credits</string>
     <string name="about_credits_accordion_sub">%1$d projects &amp; references</string>
@@ -660,10 +673,8 @@
     <string name="adv_section_gaia">GAIA Protocol Overrides</string>
     <string name="adv_section_simulator">Device Simulator</string>
     <string name="adv_sim_bt_title">Simulate Bluetooth Audio</string>
-    <string name="adv_sim_echoa_title">Simulate MOONDROP Echo-A</string>
-    <string name="adv_sim_echoa_sub">USB-C WalkPlay Scheme 11 (8-band 96 kHz PEQ, Mic Gain, ENC &amp; Monitoring)</string>
     <string name="adv_sim_usb_title">Simulate Official USB-C DACs</string>
-    <string name="adv_sim_usb_sub">Comture, SPV, Jiu &amp; Synopsys USB DACs and DSP cables/IEMs</string>
+    <string name="adv_sim_usb_sub">Echo-A, Comture, SPV, Jiu &amp; Synopsys USB DACs and DSP cables/IEMs</string>
     <string name="adv_sim_empty_title">Simulate No Devices</string>
     <string name="adv_sim_empty_sub">Hide all paired &amp; simulated devices to preview the empty state</string>
     <string name="adv_section_diagnostics">Diagnostics</string>
@@ -672,7 +683,7 @@
     <string name="per_app_enable_title">Enable Auto-Profiles</string>
     <string name="per_app_enable_sub">Switch ANC or EQ automatically when you open selected apps. Pauses when the screen is off.</string>
     <string name="per_app_usage_title">Usage Access Needed</string>
-    <string name="per_app_usage_body">Android requires Usage Access to detect which app is on screen. No Accessibility Service is used, and EQ switches stay in RAM without writing to DAC flash.</string>
+    <string name="per_app_usage_body">Android requires Usage Access to see which app is on screen. No Accessibility Service is used, and EQ switches apply temporarily without wearing out DAC memory.</string>
     <string name="per_app_grant_usage">Grant Usage Access</string>
     <string name="per_app_empty_title">No app rules yet</string>
     <string name="per_app_empty_body">Tap Add App Rule to switch ANC or EQ automatically per app.</string>
@@ -682,13 +693,12 @@
     <string name="per_app_deleted_preset">Deleted Preset</string>
     <string name="per_app_revert_exit">Revert on exit</string>
     <string name="per_app_sticky">Sticky</string>
-    <string name="cd_edit_rule">Edit rule</string>
     <string name="cd_delete_rule">Delete rule</string>
     <string name="per_app_choose_app">Choose App</string>
     <string name="per_app_search_hint">Search apps (Spotify, Maps, games…)</string>
     <string name="per_app_keep">Keep</string>
-    <string name="per_app_noise_section">Noise Control (BT earbuds)</string>
-    <string name="per_app_eq_section">Saved PEQ Preset (live RAM)</string>
+    <string name="per_app_noise_section">Noise Control (Bluetooth)</string>
+    <string name="per_app_eq_section">Saved EQ Preset (temporary)</string>
     <string name="per_app_eq_empty_hint">Save a preset in Sound Studio first to attach an EQ rule.</string>
     <string name="per_app_eq_no_change">Don\'t change EQ</string>
     <string name="per_app_revert_title">Revert when leaving app</string>
@@ -706,10 +716,10 @@
     <string name="tile_save_preset_first">Save a preset first</string>
     <string name="tile_preset_count">%1$d presets</string>
 
-    <string name="notif_channel_status">Earbuds Status &amp; Controls</string>
-    <string name="notif_channel_popup">Earbuds Connected Popup</string>
+    <string name="notif_channel_status">Device Status &amp; Controls</string>
+    <string name="notif_channel_popup">Device Connected Popup</string>
     <string name="notif_ready_title">MoonPair Ready</string>
-    <string name="notif_ready_sub">Listening for Moondrop earbuds</string>
+    <string name="notif_ready_sub">Listening for Moondrop devices</string>
     <string name="notif_vol_short">Vol %1$s</string>
     <string name="notif_gain_unknown">Gain --</string>
     <string name="notif_battery_lr">Left %1$d%% · Right %2$d%%</string>
@@ -726,13 +736,175 @@
     <string name="fb_reconnecting">Reconnecting to %1$s…</string>
     <string name="fb_control_link_failed">Couldn\'t sync with %1$s</string>
     <string name="fb_device_not_connected">%1$s isn\'t connected</string>
-    <string name="fb_usb_host_unavailable">USB host service unavailable</string>
+    <string name="fb_usb_host_unavailable">USB audio isn\'t available on this phone</string>
     <string name="fb_usb_unsupported">Unsupported USB device</string>
     <string name="fb_usb_tap_reconnect_perm">Tap Reconnect USB to grant permission for %1$s</string>
     <string name="fb_usb_connected">Connected to %1$s</string>
-    <string name="fb_usb_open_failed">Could not open USB interface on %1$s</string>
+    <string name="fb_usb_open_failed">Couldn\'t connect to %1$s over USB</string>
     <string name="fb_demo_reset_done">Demo factory reset complete</string>
-    <string name="fb_spv_not_connected">SPV USB device not connected</string>
+    <string name="fb_spv_not_connected">USB DAC isn\'t connected</string>
     <string name="fb_factory_reset_ok">Factory defaults restored</string>
     <string name="fb_factory_reset_failed">Factory reset failed</string>
+
+    <!-- Honest Studio Engine & Binary A/B Blind Phoropter -->
+    <string name="studio_no_hw_preamp_subtitle">No preamp · %1$d-band EQ</string>
+    <string name="studio_preamp_auto">Auto %1$s</string>
+    <string name="studio_preamp_manual">Manual %1$s</string>
+    <string name="studio_preamp_clipping">Clip %1$s</string>
+    <string name="studio_preamp_dialog_title">Preamp</string>
+    <string name="studio_preamp_auto_mode">Auto headroom</string>
+    <string name="studio_preamp_manual_mode">Manual trim</string>
+    <string name="studio_preamp_clipping_warn">Peak boost (%1$s) goes past 0 dB and may clip.</string>
+    <string name="studio_slot_a">A</string>
+    <string name="studio_slot_b">B</string>
+    <string name="studio_slot_bypass">Bypass</string>
+    <string name="studio_slot_off">Off</string>
+    <string name="studio_copy_to_b">Copy to B</string>
+    <string name="studio_copy_to_a">Copy to A</string>
+    <string name="studio_reset_flat">Reset Flat</string>
+    <string name="studio_tools_title">Studio Tools</string>
+    <string name="studio_tools_history">Compare &amp; History</string>
+    <string name="studio_tools_band">Band %1$d</string>
+    <string name="studio_tools_files">Settings &amp; Files</string>
+    <string name="studio_readonly_pill">Read-Only · Copy to Edit</string>
+    <string name="studio_undo">Undo</string>
+    <string name="studio_redo">Redo</string>
+    <string name="studio_band_lock">Lock Band</string>
+    <string name="studio_band_mute">Mute Band</string>
+    <string name="studio_rmse_badge">Fit %1$.2f dB</string>
+    <string name="pref_phoropter_intro">6 quick A/B picks across bass, warmth, vocals, and treble. Volume is matched so louder never wins.</string>
+    <string name="pref_phoropter_round_sub">Round %1$d of %2$d · %3$s</string>
+    <string name="pref_phoropter_opt_1">Option 1</string>
+    <string name="pref_phoropter_opt_2">Option 2</string>
+    <string name="pref_phoropter_axis_sub_bass">Sub-bass</string>
+    <string name="pref_phoropter_axis_warmth">Warmth</string>
+    <string name="pref_phoropter_axis_vocals">Vocals</string>
+    <string name="pref_phoropter_axis_treble">Treble</string>
+    <string name="pref_phoropter_pick_hint">Listen to both, then pick the one you prefer.</string>
+    <string name="pref_phoropter_name_label">Preset name</string>
+    <string name="pref_summary_bass_full">Full Bass</string>
+    <string name="pref_summary_bass_lean">Lean Bass</string>
+    <string name="pref_summary_bass_balanced">Balanced Bass</string>
+    <string name="pref_summary_mids_forward">Forward Vocals</string>
+    <string name="pref_summary_mids_relaxed">Relaxed Vocals</string>
+    <string name="pref_summary_mids_neutral">Neutral Mids</string>
+    <string name="pref_summary_treble_airy">Airy Treble</string>
+    <string name="pref_summary_treble_smooth">Smooth Treble</string>
+    <string name="pref_summary_treble_balanced">Balanced Treble</string>
+
+    <!-- USB NVRAM Vault & Safe Telemetry -->
+    <string name="eq_usb_slot_rename">Rename</string>
+    <string name="eq_usb_slot_rename_title">Rename Slot %1$d</string>
+    <string name="eq_usb_slot_rename_hint">Leave blank for default</string>
+    <string name="eq_usb_restore_factory">Restore Stock</string>
+    <string name="eq_usb_restore_factory_toast">Restoring stock tuning to Slot %1$d</string>
+    <string name="eq_usb_slot_matched_preset">Matches %1$s</string>
+    <string name="eq_usb_vault_protected">Stock backup saved</string>
+    <string name="anc_cycle_master_toggle">Earbud ANC Button</string>
+    <string name="anc_cycle_master_sub">Let touch or button presses switch noise modes</string>
+
+    <!-- Multi-IEM Gear Rack Virtual Rigs -->
+    <string name="gear_rack_title">Gear Rack</string>
+    <string name="gear_rack_empty_sub">Save profiles for each wired IEM or headphone</string>
+    <string name="gear_rack_empty_detail">Set up a profile for each wired IEM or headphone you use with your USB DAC. Switching applies EQ in memory and lowers volume if it\'s over your limit.</string>
+    <string name="gear_rack_sheet_sub">Profiles work across all USB DACs unless you pin one.</string>
+    <string name="gear_rack_add_short">Add</string>
+    <string name="gear_rack_manage">Manage</string>
+    <string name="gear_rack_add_rig">Add IEM or headphone</string>
+    <string name="gear_rack_edit_rig">Edit profile</string>
+    <string name="gear_rack_edit">Edit</string>
+    <string name="gear_rack_delete">Delete</string>
+    <string name="gear_rack_quick_switch">Gear Profile</string>
+    <string name="gear_rack_name_label">Name</string>
+    <string name="gear_rack_name_hint">Blessing 3, Chu II, HD600</string>
+    <string name="gear_rack_ff_iem">IEM</string>
+    <string name="gear_rack_ff_headphone">Headphone</string>
+    <string name="gear_rack_ff_flathead">Flathead</string>
+    <string name="gear_rack_ff_custom">Other</string>
+    <string name="gear_rack_pin_dac_title">Only for this DAC</string>
+    <string name="gear_rack_pin_dac_sub">Keep off to use this profile on any USB DAC</string>
+    <string name="gear_rack_scope_shared_short">Shared</string>
+    <string name="gear_rack_scope_pinned_short">Pinned</string>
+    <string name="gear_rack_peq_label">EQ preset</string>
+    <string name="gear_rack_none">None</string>
+    <string name="gear_rack_unchanged">Keep</string>
+    <string name="gear_rack_safe_cap_title">Volume limit</string>
+    <string name="gear_rack_safe_cap_hw_sub">Turns DAC volume down if it\'s over this limit. Never turns it up.</string>
+    <string name="gear_rack_safe_cap_media_sub">Turns phone volume down if it\'s over this limit. Never turns it up.</string>
+    <string name="gear_rack_safe_cap_value">Limit: %1$d%%</string>
+
+    <!-- Zero-Flicker Scene Automation & Programmable QS Tiles -->
+    <string name="scene_playback_grace_title">Keep active while playing</string>
+    <string name="scene_playback_grace_sub">Hold your app\'s ANC and EQ if audio keeps playing in the background</string>
+    <string name="scene_voice_call_title">Switch during calls</string>
+    <string name="scene_voice_call_sub">Use Transparency on earbuds or Mic Monitor on USB during voice calls</string>
+    <string name="scene_qs_section_title">Quick Settings Tiles</string>
+    <string name="scene_qs_usb_action_label">USB tile tap action</string>
+    <string name="scene_qs_action_auto">Auto</string>
+    <string name="scene_qs_action_gain">Gain</string>
+    <string name="scene_qs_action_amp">Amp Mode</string>
+    <string name="scene_qs_action_filter">DAC Filter</string>
+    <string name="scene_qs_action_mic">Mic Monitor</string>
+    <string name="scene_qs_action_rig">Switch Profile</string>
+    <string name="scene_qs_fav_ring_label">Presets cycled by the EQ tile (leave empty for all)</string>
+    <string name="scene_scope_section">Applies to</string>
+    <string name="scene_scope_all">All devices</string>
+    <string name="scene_scope_current_device">This device</string>
+    <string name="scene_scope_active_rig">Current IEM</string>
+    <string name="scene_eq_flat_bypass">Flat</string>
+    <string name="scene_extra_actions">Extra controls</string>
+
+    <!-- Offline QR Tuning Recipes & Custom FR Import -->
+    <string name="recipe_share_btn">Share QR</string>
+    <string name="recipe_import_btn">Import QR</string>
+    <string name="recipe_share_title">Share EQ</string>
+    <string name="recipe_copy_uri">Copy link</string>
+    <string name="recipe_copied_toast">Link copied</string>
+    <string name="recipe_share_link">Share</string>
+    <string name="recipe_import_title">Import EQ</string>
+    <string name="recipe_import_hint">Paste a moonpair://r1/… link or pick a QR screenshot from your gallery.</string>
+    <string name="recipe_paste_label">Recipe link</string>
+    <string name="recipe_pick_qr_image">Pick QR image</string>
+    <string name="recipe_decode_btn">Open</string>
+    <string name="recipe_invalid_uri">That link isn\'t a valid MoonPair EQ recipe.</string>
+    <string name="recipe_qr_decode_failed">Couldn\'t read a MoonPair QR code from that image.</string>
+    <string name="recipe_rig_match_ok">Matches your %1$s curve.</string>
+    <string name="recipe_preview_ram">Preview</string>
+    <string name="recipe_previewing_toast">Previewing %1$s</string>
+    <string name="recipe_save_apply">Save &amp; Apply</string>
+    <string name="custom_fr_btn">Custom FR</string>
+    <string name="custom_fr_title">Custom FR Curve</string>
+    <string name="custom_fr_sub">Load a Squiglink, REW, or AutoEQ .txt/.csv file for %1$s to use in AutoEQ and the graph.</string>
+    <string name="custom_fr_rig_label">Measurement rig</string>
+    <string name="custom_fr_pick_file">Choose file</string>
+    <string name="custom_fr_clear">Remove</string>
+    <string name="custom_fr_imported_toast">Loaded %1$d points (%2$s)</string>
+    <string name="custom_fr_parse_failed">Couldn\'t read that file. It needs at least 10 points between 10 Hz and 24 kHz.</string>
+
+    <!-- UI Audit & Polish Strings -->
+    <string name="touch_reset_confirm_title">Reset touch controls?</string>
+    <string name="touch_reset_confirm_body">Restore the default tap and hold actions on your earbuds.</string>
+    <string name="gear_rack_delete_confirm_title">Delete %1$s?</string>
+    <string name="gear_rack_delete_confirm_body">This removes the saved profile from your Gear Rack. Your EQ presets stay untouched.</string>
+    <string name="gear_rack_summary_peq">EQ: %1$s</string>
+    <string name="gear_rack_summary_slot">Slot #%1$d</string>
+    <string name="gear_rack_summary_cap">Limit %1$d%%</string>
+    <string name="cd_toggle_mute">Toggle mute</string>
+    <string name="cd_preset_actions">Preset actions</string>
+    <string name="cd_library_more">Library options</string>
+    <string name="cd_decrease_post_gain">Decrease post-gain</string>
+    <string name="cd_increase_post_gain">Increase post-gain</string>
+    <string name="cd_select_color_swatch">Select accent color %1$d</string>
+    <string name="popup_device_case_cd">%1$s case</string>
+    <string name="amp_mode_class_ab">Class-AB</string>
+    <string name="amp_mode_class_h">Class-H</string>
+    <string name="onboard_eyebrow_capabilities">Features</string>
+    <string name="onboard_eyebrow_theme">Appearance</string>
+    <string name="onboard_eyebrow_access">Permissions</string>
+    <string name="onboard_eyebrow_step">Step %1$02d / %2$02d</string>
+    <string name="onboard_eyebrow_companion">Moondrop Companion</string>
+    <string name="onboard_eyebrow_sound_control">Sound &amp; Controls</string>
+    <string name="onboard_eyebrow_visual_finish">Theme Style</string>
+    <string name="onboard_eyebrow_device_link">Permissions</string>
+    <string name="onboard_eyebrow_ready">All Set</string>
 </resources>

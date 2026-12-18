@@ -47,11 +47,11 @@ enum class DacFilterMode(
     @StringRes val subtitleRes: Int,
     @StringRes val descriptionRes: Int,
 ) {
-    FAST_LL(1, "FAST-LL", "Fast · Low Latency", "Rich and warm, suited for vocals & relaxed tracks", R.string.filter_fast_ll_title, R.string.filter_fast_ll_desc),
-    FAST_PC(2, "FAST-PC", "Fast · Phase Comp", "Natural & punchy for tight, energetic rhythms", R.string.filter_fast_pc_title, R.string.filter_fast_pc_desc),
-    SLOW_LL(3, "SLOW-LL", "Slow · Low Latency", "Expansive soundstage & detail for orchestral music", R.string.filter_slow_ll_title, R.string.filter_slow_ll_desc),
-    SLOW_PC(4, "SLOW-PC", "Slow · Phase Comp", "Transparent, neutral monitoring presentation", R.string.filter_slow_pc_title, R.string.filter_slow_pc_desc),
-    NON_OS(5, "NON OS", "Non-Oversampling", "Pure sample-matched conversion preserving raw transients", R.string.filter_nos_title, R.string.filter_nos_desc);
+    FAST_LL(1, "FAST-LL", "Fast · Low Latency", "Warm, smooth roll-off suited for vocals", R.string.filter_fast_ll_title, R.string.filter_fast_ll_desc),
+    FAST_PC(2, "FAST-PC", "Fast · Phase Comp", "Tight, punchy response for rhythmic tracks", R.string.filter_fast_pc_title, R.string.filter_fast_pc_desc),
+    SLOW_LL(3, "SLOW-LL", "Slow · Low Latency", "Open, gentle roll-off for acoustic and live recordings", R.string.filter_slow_ll_title, R.string.filter_slow_ll_desc),
+    SLOW_PC(4, "SLOW-PC", "Slow · Phase Comp", "Clean, neutral sound for critical listening", R.string.filter_slow_pc_title, R.string.filter_slow_pc_desc),
+    NON_OS(5, "NON OS", "Non-Oversampling", "Bypasses digital oversampling for direct playback", R.string.filter_nos_title, R.string.filter_nos_desc);
 
     /** Comture DACs encode filters 0..4 instead of 1..5. */
     val comtureWireCode: Int get() = wireCode - 1
@@ -69,8 +69,8 @@ enum class ComtureLedMode(
     @StringRes val labelRes: Int,
     @StringRes val descriptionRes: Int,
 ) {
-    ALWAYS_ON(0, "Always On", "Indicator light stays illuminated", R.string.led_always_on, R.string.led_always_on_desc),
-    OFF_AUTO_ON(1, "Auto-On", "Off now; turns back on next power cycle", R.string.led_auto_on, R.string.led_auto_on_desc),
+    ALWAYS_ON(0, "Always On", "Indicator light stays on", R.string.led_always_on, R.string.led_always_on_desc),
+    OFF_AUTO_ON(1, "Auto-On", "Off now; turns back on next time it connects", R.string.led_auto_on, R.string.led_auto_on_desc),
     ALWAYS_OFF(2, "Always Off", "Indicator light stays off", R.string.led_always_off, R.string.led_always_off_desc);
 
     companion object {
@@ -368,6 +368,9 @@ data class MoondropDeviceState(
     val usbMicMonitorEnabled: Boolean = false, // Echo-A Mic Sidetone / Monitoring (0x60)
     val usbEqPostGainDb: Float? = null,   // 0..15 dB (SPV EQ post-gain)
     val usbEqPostGainEnabled: Boolean = false,
+    val usbLiveSampleRateHz: Int? = null,
+    val usbHardwareEqBypassed: Boolean = false,
+    val usbAvailableSlotCount: Int = 4,
     val channelBalance: Int = 0,          // -12..+12 (Echo-A)
     val maxBandCount: Int = 5,
     val knownDevices: List<KnownMoondropDevice> = emptyList(),
@@ -376,6 +379,8 @@ data class MoondropDeviceState(
     val isRefreshing: Boolean = false,
     val leftBattery: Int? = null,
     val rightBattery: Int? = null,
+    val leftCharging: Boolean? = null,
+    val rightCharging: Boolean? = null,
     val caseBattery: Int? = null,
     val supportsCaseBattery: Boolean = false,
     val overallBattery: Int? = null,
@@ -430,6 +435,7 @@ data class MoondropDeviceState(
     val currentEqPreset: Int = -1,
     val eqProfile: PeEqCodec.Profile = PeEqCodec.defaultPreviewProfile(),
     val eqHardwareEditable: Boolean = false,
+    val btEqHasPreamp: Boolean = true,
     val eqStatusMessage: String? = null,
     val protocolType: ProtocolType = ProtocolType.UNKNOWN,
     val isMonitoring: Boolean = false,
@@ -692,6 +698,7 @@ object MoondropStateStore {
 
     val OFFICIAL_SIM_USB_SPECS: List<Pair<String, String>> = listOf(
         SIM_DAWN_PRO_2_MAC to "MOONDROP DAWN PRO 2",
+        SIM_ECHO_A_MAC to "MOONDROP Echo-A",
         "SIM:USB:MR3" to "MOONDROP MOONRIVER 3",
         "SIM:USB:BLUEROSE" to "MOONDROP × ddHiFi Blue Rose",
         "SIM:USB:DHA15" to "MOONDROP DHA15",
@@ -1323,17 +1330,18 @@ object MoondropStateStore {
 
     fun loadSimulatedDawnPro2(savedEq: PeEqCodec.Profile? = null) {
         if (!BuildConfig.DEBUG) return
+        val caps = DeviceProfiles.resolve("MOONDROP DAWN PRO 2").usbCapabilities ?: UsbCapabilities.SPV_FLAGSHIP_DAC
         loadSimulatedUsbDac(
             mac = SIM_DAWN_PRO_2_MAC,
             displayName = "MOONDROP DAWN PRO 2",
-            caps = UsbCapabilities.SPV_DAC_MIC,
-            fw = "1.2.0",
-            dacWorkMode = 0,
-            usbPresetGain = 1,
-            dacFilterIndex = 1,
+            caps = caps,
+            fw = "1.5",
+            dacWorkMode = 1,
+            usbPresetGain = null,
+            dacFilterIndex = 2,
             usbLedMode = 1,
-            usbMicGainDb = 0f,
-            usbEqPostGainDb = 0f,
+            usbMicGainDb = null,
+            usbEqPostGainDb = null,
             usbEqPostGainEnabled = false,
             currentEqPreset = 0,
             savedEq = savedEq,

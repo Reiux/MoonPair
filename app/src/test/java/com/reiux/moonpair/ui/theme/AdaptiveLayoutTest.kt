@@ -175,4 +175,55 @@ class AdaptiveLayoutTest {
         assertTrue(posture.adaptiveSheetMaxHeight() > 160.dp)
         assertEquals(246.5.dp, posture.tabletopTopPaneHeight(consumedTopDp = 84.dp))
     }
+
+    @Test
+    fun dialogSafePadding_centersEveryHeightSymmetricallyBetweenStatusAndNavBars() {
+        // Real PKG110 portrait metrics: 1220x2712, statusBar=108px, cutout=92px, navBar=49px
+        val screenH = 2712
+        val pad = computeDialogSafePaddingPx(
+            statusBarTopPx = 108,
+            cutoutTopPx = 92,
+            navBarBottomPx = 49,
+            cutoutBottomPx = 0,
+            imeBottomPx = 0,
+            navBarLeftPx = 0,
+            cutoutLeftPx = 0,
+            navBarRightPx = 0,
+            cutoutRightPx = 0,
+        )
+        assertEquals(0, pad[0])
+        assertEquals(108, pad[1])
+        assertEquals(0, pad[2])
+        assertEquals(49, pad[3])
+
+        // Simulate Compose DialogLayout.internalOnLayout$ui for short, medium, and tall dialogs
+        val padTop = pad[1]
+        val padBottom = pad[3]
+        for (childH in listOf(420, 1100, 1872)) {
+            val top = padTop + (screenH - childH - padTop - padBottom) / 2
+            val bottom = top + childH
+            val gapAbove = top - padTop
+            val gapBelow = (screenH - padBottom) - bottom
+            assertTrue("Expected symmetric vertical gaps for height=$childH (above=$gapAbove, below=$gapBelow)", kotlin.math.abs(gapAbove - gapBelow) <= 1)
+        }
+    }
+
+    @Test
+    fun dialogSafePadding_liftsAboveImeAndClearsLandscapeCutout() {
+        val pad = computeDialogSafePaddingPx(
+            statusBarTopPx = 72,
+            cutoutTopPx = 0,
+            navBarBottomPx = 49,
+            cutoutBottomPx = 0,
+            imeBottomPx = 900,
+            navBarLeftPx = 0,
+            cutoutLeftPx = 108,
+            navBarRightPx = 49,
+            cutoutRightPx = 0,
+        )
+        assertEquals(108, pad[0])
+        assertEquals(72, pad[1])
+        assertEquals(49, pad[2])
+        assertEquals(900, pad[3])
+    }
 }

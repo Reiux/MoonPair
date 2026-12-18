@@ -284,7 +284,9 @@ fun OnboardingScreen(
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerLow
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -369,12 +371,13 @@ fun OnboardingScreen(
                     ) {
                         AppLanguage.entries.forEach { lang ->
                             val isSelected = lang == selectedLanguage
+                            val langItemShape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp)
                             Surface(
                                 onClick = {
                                     showLanguageDialog = false
                                     onSelectLanguage(lang)
                                 },
-                                shape = RoundedCornerShape(if (isMonolith) 8.dp else 10.dp),
+                                shape = langItemShape,
                                 color = when {
                                     isMonolith -> if (isSelected) tokens.card else Color.Transparent
                                     isSelected -> tokens.accentFill
@@ -389,7 +392,9 @@ fun OnboardingScreen(
                                     color = if (isSelected) tokens.accent else tokens.border,
                                 ),
                                 tonalElevation = 0.dp,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(langItemShape),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -530,7 +535,9 @@ fun OnboardingScreen(
                             },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape),
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 12.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
@@ -682,7 +689,7 @@ fun OnboardingScreen(
                             Button(
                                 onClick = onForwardStep,
                                 shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.height(52.dp),
+                                modifier = Modifier.height(48.dp),
                             ) {
                                 Text(
                                     text = primaryLabel,
@@ -1091,6 +1098,7 @@ private fun StylePickerPage(
                     color = itemBg,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(rowShape)
                         .onGloballyPositioned { rowCoords = it }
                         .pointerInput(option) {
                             awaitEachGesture {
@@ -1685,7 +1693,9 @@ internal fun QuickTileChip(
                 shape = CircleShape,
                 color = bg,
                 border = null,
-                modifier = modifier.heightIn(min = 48.dp),
+                modifier = modifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1751,14 +1761,17 @@ internal fun QuickTileChip(
             val bg = if (added) tokens.accentFill else tokens.glass
             val fg = if (added) tokens.accent else tokens.fgPrimary
             val border = BorderStroke(0.75.dp, if (added) tokens.accent else tokens.border)
+            val studioTileShape = RoundedCornerShape(10.dp)
             Surface(
                 onClick = onClick,
                 enabled = !added,
-                shape = RoundedCornerShape(10.dp),
+                shape = studioTileShape,
                 color = bg,
                 border = border,
                 tonalElevation = 0.dp,
-                modifier = modifier,
+                modifier = modifier
+                    .heightIn(min = 48.dp)
+                    .clip(studioTileShape),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1786,21 +1799,23 @@ internal fun QuickTileChip(
         }
 
         AppThemeStyle.MONOLITH -> {
-            val crimson = Color(0xFFD71921)
             val bg = if (added) tokens.card else tokens.cardElevated
             val fg = tokens.fgPrimary
+            val monolithTileShape = RoundedCornerShape(8.dp)
             val border = BorderStroke(
                 width = if (added) 1.5.dp else 1.dp,
-                color = if (added) crimson else tokens.border,
+                color = if (added) tokens.accent else tokens.border,
             )
             Surface(
                 onClick = onClick,
                 enabled = !added,
-                shape = RoundedCornerShape(8.dp),
+                shape = monolithTileShape,
                 color = bg,
                 border = border,
                 tonalElevation = 0.dp,
-                modifier = modifier,
+                modifier = modifier
+                    .heightIn(min = 48.dp)
+                    .clip(monolithTileShape),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1811,13 +1826,13 @@ internal fun QuickTileChip(
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(crimson, RoundedCornerShape(1.5.dp)),
+                                .background(tokens.accent, RoundedCornerShape(1.5.dp)),
                         )
                     }
                     Icon(
                         imageVector = if (added) Icons.Rounded.Check else Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = if (added) crimson else fg,
+                        tint = if (added) tokens.accent else fg,
                         modifier = Modifier.size(15.dp),
                     )
                     Text(

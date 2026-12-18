@@ -280,4 +280,14 @@ class NearbyPairingManagerTest {
         val rearmed = tracker.recordSighting(mac, "MOONDROP Aria TWS", -55, 0x02, isBonded = false, isOsConnected = false, nowMs = afterCaseGap + 300L)
         assertTrue(rearmed is SightingDecision.TriggerPopup)
     }
+
+    @Test
+    fun cheapPreFilter_rejectsNonMoondropDistantAndNonDiscoverableAds() {
+        val tracker = NearbySightingTracker()
+        assertTrue(tracker.passesCheapPreFilter("Space Travel 2", rssi = -60, advertiseFlags = 0x02))
+        assertFalse(tracker.passesCheapPreFilter("Sony WH-1000XM5", rssi = -50, advertiseFlags = 0x02))
+        assertFalse(tracker.passesCheapPreFilter("Space Travel 2", rssi = -97, advertiseFlags = 0x02))
+        assertFalse(tracker.passesCheapPreFilter("Space Travel 2", rssi = -60, advertiseFlags = 0x04))
+        assertFalse(tracker.passesCheapPreFilter("   ", rssi = -50, advertiseFlags = 0x02))
+    }
 }

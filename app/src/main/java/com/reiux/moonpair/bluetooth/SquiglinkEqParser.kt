@@ -1,6 +1,8 @@
 package com.reiux.moonpair.bluetooth
 
 import com.reiux.moonpair.prefs.SavedEqPreset
+import com.reiux.moonpair.usb.IemFormFactor
+import com.reiux.moonpair.usb.IemRigProfile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -119,9 +121,9 @@ object SquiglinkEqParser {
         )
         val finalProfile = if (parsedPreamp != null) baseProfile else baseProfile.withAutoPreamp()
         val note = when {
-            rawCount > safeTarget -> "Fitted $rawCount imported bands to $safeTarget hardware bands"
-            rawCount < safeTarget -> "Imported $rawCount bands (padded to $safeTarget hardware bands)"
-            else -> "Imported $rawCount bands cleanly"
+            rawCount > safeTarget -> "Imported $rawCount bands, matched to $safeTarget on this device"
+            rawCount < safeTarget -> "Imported $rawCount of $safeTarget bands"
+            else -> "Imported $rawCount bands"
         }
 
         return ParseResult(
@@ -136,11 +138,19 @@ object SquiglinkEqParser {
      * Adapts any PEQ profile seamlessly across devices with different hardware band counts
      * (e.g., 5-band BT earbud <-> 8-band Echo-A <-> 9-band Synopsys <-> 10/32-band SPV).
      */
-    fun adaptProfileToBandCount(profile: PeEqCodec.Profile, targetBandCount: Int): PeEqCodec.Profile {
+    fun adaptProfileToBandCount(
+        profile: PeEqCodec.Profile,
+        targetBandCount: Int,
+        contract: DspHardwareContract? = null,
+    ): PeEqCodec.Profile {
         val safeTarget = targetBandCount.coerceIn(1, 32)
-        if (profile.bands.size == safeTarget) return profile
+        val effectiveContract = contract ?: DspHardwareContract.defaultBt(bandCount = safeTarget)
+        if (profile.bands.size > safeTarget || profile.bands.any { it.filterType !in effectiveContract.supportedFilterTypes }) {
+            return StudioDspEngine.compileProfileToContract(profile, effectiveContract)
+        }
+        if (profile.bands.size == safeTarget) return profile.withAutoPreamp(effectiveContract.sampleRateHz)
         val adapted = adaptBands(profile.bands, safeTarget)
-        return PeEqCodec.Profile(profile.preampDb, adapted).withAutoPreamp()
+        return PeEqCodec.Profile(profile.preampDb, adapted).withAutoPreamp(effectiveContract.sampleRateHz)
     }
 
     fun adaptBands(source: List<PeEqCodec.Band>, targetBandCount: Int): List<PeEqCodec.Band> {
@@ -221,10 +231,13 @@ object SquiglinkEqParser {
         return sb.toString().trimEnd()
     }
 
-    fun exportLibraryJson(presets: List<SavedEqPreset>): String {
+    fun exportLibraryJson(
+        presets: List<SavedEqPreset>,
+        rigs: List<IemRigProfile> = emptyList(),
+    ): String {
         val root = JSONObject()
         root.put("format", "moonpair_peq_library")
-        root.put("version", 1)
+        root.put("version", 2)
         val arr = JSONArray()
         for (p in presets) {
             val obj = JSONObject()
@@ -248,7 +261,63 @@ object SquiglinkEqParser {
             arr.put(obj)
         }
         root.put("presets", arr)
+        if (rigs.isNotEmpty()) {
+            val rArr = JSONArray()
+            for (r in rigs) {
+                val ro = JSONObject()
+                ro.put("id", r.id)
+                ro.put("name", r.name)
+                ro.put("formFactor", r.formFactor.wireKey)
+                r.pinnedDacKey?.let { ro.put("pinnedDacKey", it) }
+                r.peqPresetId?.let { ro.put("peqPresetId", it) }
+                r.hardwareSlotIndex?.let { ro.put("hardwareSlotIndex", it) }
+                r.dacFilterIndex?.let { ro.put("dacFilterIndex", it) }
+                r.gainTier?.let { ro.put("gainTier", it) }
+                r.ampMode?.let { ro.put("ampMode", it) }
+                r.micEncEnabled?.let { ro.put("micEncEnabled", it) }
+                r.micMonitorEnabled?.let { ro.put("micMonitorEnabled", it) }
+                r.safeVolumeCapPct?.let { ro.put("safeVolumeCapPct", it) }
+                r.customFrCurveId?.let { ro.put("customFrCurveId", it) }
+                rArr.put(ro)
+            }
+            root.put("iemRigs", rArr)
+        }
         return root.toString(2)
+    }
+
+    fun importRigsFromLibraryJson(raw: String): List<IemRigProfile> {
+        if (raw.length > MAX_IMPORT_JSON_LEN) return emptyList()
+        return try {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("{")) return emptyList()
+            val arr = JSONObject(trimmed).optJSONArray("iemRigs") ?: return emptyList()
+            buildList {
+                for (i in 0 until minOf(arr.length(), 64)) {
+                    val ro = arr.optJSONObject(i) ?: continue
+                    val name = ro.optString("name").trim().take(48)
+                    if (name.isEmpty()) continue
+                    add(
+                        IemRigProfile(
+                            id = ro.optString("id").trim().ifEmpty { "${System.currentTimeMillis()}_rig_$i" },
+                            name = name,
+                            formFactor = IemFormFactor.fromKey(ro.optString("formFactor")),
+                            pinnedDacKey = ro.optString("pinnedDacKey").trim().ifEmpty { null },
+                            peqPresetId = ro.optString("peqPresetId").trim().ifEmpty { null },
+                            hardwareSlotIndex = if (ro.has("hardwareSlotIndex")) ro.optInt("hardwareSlotIndex").takeIf { it in 0..7 } else null,
+                            dacFilterIndex = if (ro.has("dacFilterIndex")) ro.optInt("dacFilterIndex").takeIf { it in 1..5 } else null,
+                            gainTier = if (ro.has("gainTier")) ro.optInt("gainTier").takeIf { it in 0..2 } else null,
+                            ampMode = if (ro.has("ampMode")) ro.optInt("ampMode").takeIf { it in 0..1 } else null,
+                            micEncEnabled = if (ro.has("micEncEnabled")) ro.optBoolean("micEncEnabled") else null,
+                            micMonitorEnabled = if (ro.has("micMonitorEnabled")) ro.optBoolean("micMonitorEnabled") else null,
+                            safeVolumeCapPct = if (ro.has("safeVolumeCapPct")) ro.optInt("safeVolumeCapPct").coerceIn(10, 100) else null,
+                            customFrCurveId = ro.optString("customFrCurveId").trim().ifEmpty { null },
+                        ),
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     fun importLibraryJson(raw: String): List<SavedEqPreset> {
