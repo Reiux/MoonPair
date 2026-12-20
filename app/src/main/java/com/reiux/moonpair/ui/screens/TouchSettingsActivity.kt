@@ -471,7 +471,6 @@ internal fun TouchSettingsScreen(
             }
 
             val earbudSwitcherStage: @Composable () -> Unit = {
-                // Borderless floating Left & Right earbuds stage — proportional sizing
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -516,7 +515,6 @@ internal fun TouchSettingsScreen(
             }
 
             val gestureListContent: @Composable () -> Unit = {
-                // Directional spring-animated gesture/action list when switching Left <-> Right
                 AnimatedContent(
                     targetState = selectedLeft,
                     transitionSpec = {
@@ -1029,7 +1027,6 @@ internal fun TouchSettingsScreen(
             }
 
             val touchV4Section: @Composable () -> Unit = {
-                // TouchV4 (`0x1F`) continuous knock volume control switch
                 if (state.touchProtocol == TouchProtocol.MODERN_V4) {
                     if (isHyperOs) {
                         MiuixCard(
@@ -1248,7 +1245,6 @@ internal fun TouchSettingsScreen(
         }
     }
 
-    // Legacy Touch (0x01) Gesture Picker Dialog — themed across all 4 design languages
     val legacyDialogSlot = editingLegacySlot ?: lastLegacySlot
     if (legacyDialogSlot != null) {
         val currentEntry = draftLegacyConfig.entries.firstOrNull { it.slot == legacyDialogSlot }
@@ -1281,7 +1277,6 @@ internal fun TouchSettingsScreen(
         )
     }
 
-    // Modern Touch V2/V3/V4 Action Picker Dialog — themed across all 4 design languages
     val modernDialogSlot = editingModernSlot ?: lastModernSlot
     if (modernDialogSlot != null) {
         val currentSide = if (selectedLeft) draftModernConfig.left else draftModernConfig.right
@@ -2008,7 +2003,6 @@ private fun FloatingEarbudSwitcherItem(
             }
         }
 
-        // Theme-native minimal indicator under floating L / R earbud
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),

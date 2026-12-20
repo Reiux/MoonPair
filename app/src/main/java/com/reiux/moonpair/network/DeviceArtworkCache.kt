@@ -97,11 +97,9 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural White + Orange + Black-Eartip Space Travel (1st gen) render generated
-     * dynamically from the cached Black Space Travel studio PNG (works on both dual-earbud and
-     * individual Left/Right bitmaps): maps the matte black stem & bulb to satin ivory-white while
-     * preserving the authentic matte-black silicone eartips, vibrant orange stem typography,
-     * slate-grey micro-digits/dots, and dark acoustic vents.
+     * Builds the White/Orange Space Travel (1st gen) colorway from the cached Black studio PNG
+     * (dual-earbud or single L/R): maps the black stem and bulb to ivory-white while keeping
+     * the black silicone eartips, orange stem lettering, grey markings, and dark acoustic vents.
      */
     fun getSpaceTravel1WhiteBitmap(src: Bitmap): Bitmap {
         val cacheKey = System.identityHashCode(src)
@@ -173,8 +171,8 @@ object DeviceArtworkCache {
         for (y in 0 until h) {
             val row = y * w
             val v = ((y - minY) / spanY).coerceIn(0f, 1f)
-            // Sample clean unprinted stem-margin luminance on this scanline so erasing Black ST1
-            // stem graphics blends seamlessly across the white stem face
+            // Sample unprinted stem-margin luminance on this scanline so erased stem graphics
+            // match the surrounding white surface.
             val stemMargins = budGeoms.map { g0 ->
                 val sw = (g0.sx1 - g0.sx0).coerceAtLeast(1)
                 val pad = maxOf(5, (sw * 0.14f).toInt())
@@ -263,7 +261,7 @@ object DeviceArtworkCache {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
 
-        // Draw authentic White Space Travel (1st gen) stem artwork:
+        // Draw White Space Travel (1st gen) stem markings:
         // - Left stem: vertical "SPACE TRAVEL" (orange 'S', slate-grey "PACE TRAVEL") + 2 orange slashes + grey triangle
         // - Right stem: 11 diagonal orange slashes + 1 grey slash + grey triangle
         val canvas = Canvas(out)
@@ -391,12 +389,10 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural Matte Carbon-Black Kuroneko MOONDROP NEKOCAKE render generated
-     * dynamically from the cached White Nekocake studio PNG (works on both dual-earbud and
-     * single Left/Right bitmaps): transforms the white housing & eartips to matte carbon-black,
-     * preserves the cursive 'Moondrop' script in antique metallic gold, cleanly erases the
-     * orange cat face via stem-margin sampling, and draws the authentic Kuroneko triple gold
-     * cat-claw scratches.
+     * Builds the Black Kuroneko MOONDROP NEKOCAKE colorway from the cached White studio PNG
+     * (dual-earbud or single L/R): darkens the housing and eartips to matte black, keeps the
+     * cursive 'Moondrop' script in metallic gold, erases the orange cat face from stem-margin
+     * samples, and draws the triple gold claw marks.
      */
     fun getNekocakeBlackBitmap(src: Bitmap): Bitmap {
         val cacheKey = System.identityHashCode(src)
@@ -586,11 +582,11 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural colorway renderer for standard MOONDROP PILL generated dynamically
-     * from the cached Mint-Green/White studio PNG (works on both dual-earbud and single L/R art):
-     * - 0: Green (default CDN artwork — White shell + Mint-Green C-bridge, returned untouched)
-     * - 1: Red (White shell + Cool Medium-Grey C-bridge + slate logo + crimson red accent)
-     * - 2: Black (Matte Charcoal-Black shell + Medium-Grey C-bridge + silver-white logo)
+     * Renders standard MOONDROP PILL colorways from the cached Mint-Green/White studio PNG
+     * (dual-earbud or single L/R):
+     * - 0: Green (default CDN artwork, returned unchanged)
+     * - 1: Red (white shell, grey C-bridge, slate logo, red accent)
+     * - 2: Black (charcoal shell, grey C-bridge, silver-white logo)
      */
     fun getPillColorwayBitmap(src: Bitmap, colorwayIndex: Int): Bitmap {
         val mode = colorwayIndex.coerceIn(0, 2)
@@ -634,7 +630,7 @@ object DeviceArtworkCache {
             val rExcess = (r - b).toFloat()
             val sat = (maxOf(r, g, b) - minOf(r, g, b)).toFloat()
 
-            // Silky C-bridge arch mask (preserves smooth top specular highlight with zero dark blotches)
+            // C-bridge arch mask (preserves top specular highlight)
             val tArchY = ((0.48f - v) / 0.06f).coerceIn(0f, 1f)
             val tGreenSmooth = ((gExcess - 6f) / 14f).coerceIn(0f, 1f)
             val tBridge = maxOf(tArchY, tGreenSmooth * ((0.54f - v) / 0.06f).coerceIn(0f, 1f))
@@ -649,7 +645,7 @@ object DeviceArtworkCache {
             val outG: Int
             val outB: Int
             if (mode == 1) {
-                // Red edition: clean neutral desaturation + cool medium-grey C-bridge + crimson accent
+                // Red edition: neutral desaturation, grey C-bridge, and crimson accent
                 val bridgeL = lum * 0.88f
                 val desatL = lum * (1f - 0.14f * tLogo)
                 val tDesat = maxOf(tBridge, tGreenSmooth)
@@ -669,7 +665,7 @@ object DeviceArtworkCache {
                 outG = (cG * (1f - tOrange) + redG * tOrange).toInt().coerceIn(0, 255)
                 outB = (cB * (1f - tOrange) + redB * tOrange).toInt().coerceIn(0, 255)
             } else {
-                // Black edition: silky matte charcoal shell + smooth medium-grey bridge + razor-clean silver logo
+                // Black edition: charcoal shell, grey bridge, and silver logo
                 val norm = (lum / 255f).coerceIn(0f, 1f)
                 var shellL = 18f + Math.pow(norm.toDouble(), 2.0).toFloat() * 74f
                 if (lum > 224f) {
@@ -695,10 +691,9 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural Pearl Silver-White + Champagne-Gold MOONDROP SINGER render
-     * generated dynamically from the cached Black/Gold SINGER studio PNG: transforms the matte
-     * black earcups, leather earpads, and fabric headband to pearl silver-white while preserving
-     * the warm champagne-gold hinges, yokes, diagonal earcup bar, and etched faceplate waves.
+     * Builds the Silver-White + Champagne-Gold MOONDROP SINGER colorway from the cached Black/Gold
+     * studio PNG: maps black earcups, earpads, and headband to silver-white while keeping the
+     * gold hinges, yokes, diagonal earcup bar, and etched faceplate waves.
      */
     fun getSingerWhiteBitmap(src: Bitmap): Bitmap {
         val cacheKey = System.identityHashCode(src)
@@ -780,10 +775,8 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural Matte Graphite-Grey MOONDROP EDGE (1st gen) render generated
-     * dynamically from the cached Cream/Gold EDGE studio PNG: maps the warm ivory cups,
-     * leather earpads, and woven headband to cool matte slate-grey while converting the
-     * champagne-gold hinges and forks to brushed gunmetal-titanium.
+     * Builds the Graphite-Grey MOONDROP EDGE (1st gen) colorway from the cached Cream/Gold studio PNG:
+     * maps ivory cups, earpads, and headband to slate-grey and gold hinges/forks to gunmetal.
      */
     fun getEdgeGreyBitmap(src: Bitmap): Bitmap {
         val cacheKey = System.identityHashCode(src)
@@ -826,12 +819,11 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural colorway renderer for MOONDROP EDGE 2 generated dynamically from the
-     * cached Grey EDGE 2 studio PNG:
-     * - 0: Grey (default CDN artwork, returned untouched)
-     * - 1: Silver (pearl silver-white cups & woven outer headband; black leather earpads & hinges preserved)
-     * - 2: Cream (warm champagne-ivory cups & woven headband; soft warm taupe-beige earpads)
-     * - 3: Burgundy (deep wine-burgundy cups, earpads & headband with warm champagne-silver specular trim)
+     * Renders MOONDROP EDGE 2 colorways from the cached Grey studio PNG:
+     * - 0: Grey (default CDN artwork, returned unchanged)
+     * - 1: Silver (silver-white cups and outer headband; black earpads and hinges preserved)
+     * - 2: Cream (warm ivory cups and headband; taupe-beige earpads)
+     * - 3: Burgundy (wine-burgundy cups, earpads, and headband with gold trim)
      */
     fun getEdge2ColorwayBitmap(src: Bitmap, colorwayIndex: Int): Bitmap {
         val mode = colorwayIndex.coerceIn(0, 3)
@@ -935,10 +927,9 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural Cool Slate-Grey MOONDROP MOCA render generated dynamically from the
-     * cached Cream/Mocha MOCA PNG: maps the cream shell & mocha stem to authentic two-tone cool
-     * silver-grey / slate-grey, keeps the left cat logo crisp silver-white, and preserves the
-     * right earbud's vibrant coral-orange 'R' mark.
+     * Builds the Cool Slate-Grey MOONDROP MOCA colorway from the cached Cream/Mocha PNG:
+     * maps the cream shell and mocha stem to two-tone silver/slate-grey while keeping the
+     * silver-white left cat logo and coral-orange right 'R' mark.
      */
     fun getMocaGreyBitmap(src: Bitmap): Bitmap {
         val cacheKey = System.identityHashCode(src)
@@ -989,11 +980,9 @@ object DeviceArtworkCache {
     }
 
     /**
-     * Procedural Black + Neon-Yellow Space Travel 2 render generated dynamically from
-     * the cached White/Orange Space Travel 2 PNG: converts the neutral white housing to matte
-     * carbon-black, smoothly blends out the orange chevron stripes on the stem face, and draws
-     * the authentic Black Space Travel 2 neon-lime top/center bars, 7+7 micro ruler ticks, and
-     * lower square pip above the preserved speaker grille.
+     * Builds the Black + Neon-Yellow Space Travel 2 colorway from the cached White/Orange PNG:
+     * darkens the white housing to matte black, erases the orange stem chevrons, and draws the
+     * neon-lime bars, 7+7 micro ticks, and lower square pip above the speaker grille.
      */
     fun getSpaceTravel2BlackBitmap(src: Bitmap, isSingleEarbud: Boolean = false): Bitmap {
         val cacheKey = System.identityHashCode(src) xor (if (isSingleEarbud) 1 else 0)
@@ -1043,8 +1032,8 @@ object DeviceArtworkCache {
 
         for (y in 0 until h) {
             val row = y * w
-            // Sample real darkened unprinted stem-margin luminance on this exact scanline so
-            // erasing the orange chevron + bracket blends 100% seamlessly with zero dark box!
+            // Sample darkened unprinted stem-margin luminance on this scanline so erasing
+            // the orange chevron matches the surrounding face.
             val stemMargins = stems.map { (sx0, sx1) ->
                 val il = (sx0 + 6).coerceIn(0, w - 1)
                 val ir = (sx1 - 6).coerceIn(il, w - 1)
@@ -1090,7 +1079,7 @@ object DeviceArtworkCache {
 
         val canvas = android.graphics.Canvas(out)
         val neonPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFCEE830.toInt() // Authentic Space Travel 2 Black neon yellow-green
+            color = 0xFFCEE830.toInt() // Space Travel 2 Black neon yellow-green
             style = android.graphics.Paint.Style.FILL
         }
         val tickPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -1111,18 +1100,13 @@ object DeviceArtworkCache {
             val yPip = h * 0.755f
             val pipR = (sw * 0.12f).coerceAtLeast(2.5f)
 
-            // Top neon-lime bar
             canvas.drawRect(cx - barHw, yTop - barHh, cx + barHw, yTop + barHh, neonPaint)
-            // Center neon-lime bar
             canvas.drawRect(cx - barHw, yMid - barHh, cx + barHw, yMid + barHh, neonPaint)
-            // 7 micro ticks (top -> mid)
             for (i in 1..7) {
                 val yt = yTop + (yMid - yTop) * (i / 8f)
                 canvas.drawRect(cx - tickHw, yt - tickHh, cx + tickHw, yt + tickHh, tickPaint)
             }
-            // Bottom neon-lime square pip
             canvas.drawRect(cx - pipR, yPip - pipR, cx + pipR, yPip + pipR, neonPaint)
-            // 7 micro ticks (mid -> pip)
             for (i in 1..7) {
                 val yt = yMid + (yPip - pipR - 3f - yMid) * (i / 8f)
                 canvas.drawRect(cx - tickHw, yt - tickHh, cx + tickHw, yt + tickHh, tickPaint)
@@ -1256,9 +1240,6 @@ object DeviceArtworkCache {
         }
     }
 
-    /**
-     * Suspend-friendly loader for Compose LaunchedEffect.
-     */
     suspend fun ensureArtworkLoaded(context: Context, deviceName: String): Bitmap? =
         withContext(Dispatchers.IO) {
             ensureArtworkLoadedBlocking(context.applicationContext, deviceName)
@@ -2173,7 +2154,6 @@ object DeviceArtworkCache {
             }
         }
 
-        // Seed all 4 edges
         for (x in 0 until w) {
             tryEnqueue(x)
             tryEnqueue((h - 1) * w + x)
@@ -2498,10 +2478,8 @@ object DeviceArtworkCache {
         val rawLower = deviceName.lowercase().trim()
         if (targetNorm.isEmpty() && rawLower.isEmpty()) return null
 
-        // 1. Exact raw name match (case-insensitive)
         catalog.firstOrNull { it.rawName.equals(rawLower, ignoreCase = true) }?.let { return it }
 
-        // 2. Exact normalized match
         catalog.firstOrNull { it.normalizedName == targetNorm }?.let { return it }
 
         // 2b. Space-insensitive exact match (e.g. "dawn pro 2" == "dawn pro2", "chu ii dsp" == "chu2 dsp")

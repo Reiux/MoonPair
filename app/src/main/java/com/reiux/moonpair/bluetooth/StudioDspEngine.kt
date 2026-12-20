@@ -14,9 +14,8 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Exact DSP capability contract for the currently connected Bluetooth or USB-C device.
- * Keeps UI controls, AutoEQ compilation, headroom calculation, and band-count adaptation
- * strictly honest to what the hardware silicon actually executes on the wire.
+ * DSP capability contract for the active Bluetooth or USB-C device so UI controls,
+ * AutoEQ fitting, headroom trim, and band-count adaptation match what the hardware supports.
  */
 @Immutable
 data class DspHardwareContract(
@@ -511,7 +510,6 @@ object StudioDspEngine {
             }
         }
 
-        // Mutable working arrays
         val freqs = DoubleArray(count)
         val gains = DoubleArray(count)
         val qs = DoubleArray(count)
@@ -599,7 +597,6 @@ object StudioDspEngine {
             for (k in 0 until nPts) residual[k] -= c[k]
         }
 
-        // Precompute per-band and total curves
         val bandCurves = Array(count) { i ->
             singleBandResponse(freqs[i], gains[i], qs[i], types[i], trig, contract.sampleRateHz)
         }
@@ -652,7 +649,6 @@ object StudioDspEngine {
                         else -> 7.0
                     }
 
-                    // Gain search
                     for (step in sc.gSteps) {
                         for (sign in doubleArrayOf(-1.0, 1.0)) {
                             val ng = (gains[i] + sign * step).coerceIn(-12.0, 10.0)
@@ -668,7 +664,6 @@ object StudioDspEngine {
                             }
                         }
                     }
-                    // Frequency search
                     for (mul in sc.fMuls) {
                         for (factor in doubleArrayOf(1.0 / mul, mul)) {
                             val nf = (freqs[i] * factor).coerceIn(fLo, fHi)
@@ -686,7 +681,6 @@ object StudioDspEngine {
                             }
                         }
                     }
-                    // Q search
                     for (mul in sc.qMuls) {
                         for (factor in doubleArrayOf(1.0 / mul, mul)) {
                             val nq = (qs[i] * factor).coerceIn(qLo, qHi)
@@ -948,7 +942,7 @@ object BlindPhoropterEngine {
                 filterType = if (allowShelves) PeEqCodec.FilterType.HIGH_SHELF else PeEqCodec.FilterType.PEAKING,
             ),
         )
-        // For >= 8-band devices, add subtle harmonic support bands so full band budget is utilized cleanly
+        // Fill remaining slots with harmonic support bands on >= 8-band devices
         if (count >= 8) {
             core.add(PeEqCodec.Band(freq = 40, gainDb = (v.subBassDb * 0.25f).coerceIn(-3f, 3f), q = 0.9f))
             core.add(PeEqCodec.Band(freq = 4500, gainDb = (v.trebleDb * 0.35f).coerceIn(-3f, 3f), q = 1.4f))

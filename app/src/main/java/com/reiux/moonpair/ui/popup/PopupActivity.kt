@@ -328,7 +328,7 @@ private fun ExpressiveFastPairPopup(
         hasObservedActiveConnection = false
     }
 
-    // Complete seamless nearby -> connected handoff once live device state connects
+    // Hand off from nearby pairing state once the device connects
     LaunchedEffect(state.isConnected, state.macAddress, state.deviceName, nearbyState?.macAddress, nearbyState?.phase) {
         val nearby = nearbyState ?: return@LaunchedEffect
         if (!nearby.isSimulated && state.isConnected && !state.isUsbDevice) {
@@ -485,7 +485,6 @@ private fun ExpressiveFastPairPopup(
                     )
                 } else {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Theme-specific subtle top wash inside sheet
                     when (style) {
                         AppThemeStyle.STUDIO -> {
                             StudioPopupAuraWash(
@@ -684,7 +683,6 @@ private fun ExpressiveFastPairPopup(
                     }
 
                     if (useTwoPane) {
-                        // Two-pane composition (Title + Status + Earbuds on left; Battery + ANC + Actions on right)
                         val startWeight = if (posture.isBookPosture) posture.twoPaneStartWeight(0.42f) else 0.42f
                         val endWeight = (1f - startWeight).coerceAtLeast(0.42f)
                         val paneGap = posture.twoPaneHorizontalGap(16.dp)
@@ -1229,8 +1227,7 @@ private fun HyperOsFastPairPopupContent(
             val popRightOnline = !state.isConnected || state.isSingleBattery || state.isUsbDevice || state.isSpeaker || !hasAnyBudBat || state.rightBattery != null
             val hyperDotsColorway = AppPreferences.settings.collectAsState().value.dotsColorway
 
-            // 1:1 Xiaomi Mi Pop-up: synchronized artwork row above vertically-centered battery row
-            // so Left/Right battery icons align cleanly and Case sits centered right between them.
+            // Keep artwork in a shared top row and batteries in a matching bottom row so Left/Right align and Case sits centered
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1412,7 +1409,6 @@ private fun HyperOsPopupBatterySection(
                 )
             }
             state.supportsCaseBattery || state.caseBattery != null -> {
-                // Symmetrical 3-column layout: Left | Right | Case
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,

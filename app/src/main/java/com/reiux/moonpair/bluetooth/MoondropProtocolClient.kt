@@ -30,8 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pure BLE GAIA framing helpers for Airoha's 4-byte BLE wrapper (`[0xFF, 0x01, 0x00, len]`,
- * matching the 4-byte Airoha BLE GAIA prefix) so unit tests can verify them on JVM.
+ * BLE GAIA framing helpers for Airoha's 4-byte BLE wrapper (`[0xFF, 0x01, 0x00, len]`),
+ * kept internal for JVM unit tests.
  */
 internal object GaiaBleFraming {
     private const val SOF = 0xFF
@@ -180,7 +180,7 @@ object MoondropProtocolClient {
     private const val C_ANC2_GET_CURRENT_MODE = 0x03
     private const val C_ANC2_SET_MODE = 0x04
 
-    // GAIA ANC v3 commands (feature 0x21)
+    // ANC V3 (GAIA feature 0x21) commands
     private const val C_ANC3_GET_CURRENT_MODE = 0x03
     private const val C_ANC3_SET_MODE = 0x04
     private const val C_ANC3_GET_ANTI_WIND = 0x05
@@ -668,7 +668,6 @@ object MoondropProtocolClient {
         syncSystemSurfaces()
 
         if (!forceReconnect) {
-            // Guard 1: already connecting to this exact device -> ignore duplicate triggers
             val alreadyConnecting = synchronized(linkLock) {
                 (connectingInFlight.get() && connectingAddress == device.address) ||
                     (bleConnectingAddress == device.address && activeGatt != null && !bleReady.get())
@@ -678,7 +677,6 @@ object MoondropProtocolClient {
                 return
             }
 
-            // Guard 2: already connected to this exact device -> never tear down!
             if (isLinkActive() && connectedDevice?.address == device.address) {
                 MoondropStateStore.update { it.copy(isConnecting = false, isConnected = true) }
                 val now = System.currentTimeMillis()
@@ -691,7 +689,6 @@ object MoondropProtocolClient {
             }
         }
 
-        // Coalesce multiple connect triggers into a single scheduled attempt
         pendingConnectRunnable?.let { mainHandler.removeCallbacks(it) }
         cancelPendingRoleSwitchRecover()
         if (delayMs > 0L) {
@@ -913,7 +910,6 @@ object MoondropProtocolClient {
             }
         }
 
-        // If user turned off simulation while viewing the simulated device, switch back to a real device
         val cur = MoondropStateStore.state.value
         val turningOffSim = if (com.reiux.moonpair.BuildConfig.DEBUG && cur.isSimulatedDevice) {
             val otherSimMacs = MoondropStateStore.OTHER_SIM_EARBUD_SPECS.map { it.first }.toSet()
@@ -953,7 +949,6 @@ object MoondropProtocolClient {
                 }
             }
         } else if (cur.isUsbDevice && !cur.isSimulatedDevice && usbList.none { it.macAddress == cur.macAddress }) {
-            // Active USB DAC was unplugged
             val fallback = realList.firstOrNull { !it.isUsb && it.isOsConnected } ?: realList.firstOrNull { !it.isUsb }
             if (fallback != null && fallback.isOsConnected) {
                 switchToDevice(context, fallback.macAddress)
@@ -1307,8 +1302,7 @@ object MoondropProtocolClient {
                 MoondropStateStore.update { it.copy(isConnecting = false) }
                 return false
             }
-            // Prefer standard SPP (0x1101) for Bluetooth Classic RFCOMM
-            // and fall back to Qualcomm GAIA RFCOMM UUID (0x1107) if advertised or if 0x1101 fails.
+            // Prefer standard SPP (0x1101) and fall back to Qualcomm GAIA RFCOMM (0x1107) if advertised or if 0x1101 fails.
             val advertisedUuids = try {
                 device.uuids?.map { it.uuid }?.toSet().orEmpty()
             } catch (_: Throwable) {
@@ -2171,8 +2165,8 @@ object MoondropProtocolClient {
             mainHandler.postDelayed(v1FallbackRunnable, 3200)
             mainHandler.postDelayed(bareFallbackRunnable, 4600)
         } else if (bleReady.get()) {
-            // Airoha BLE GAIA requires a 4-byte [0xFF, 0x01, 0x00, len] wrapper.
-            // If bare BLE gets zero responses within 1.6s, auto-probe with the Airoha wrapper once.
+            // Airoha BLE GAIA requires a 4-byte [0xFF, 0x01, 0x00, len] wrapper; if bare BLE gets
+            // no response within 1.6s, probe once with the wrapper.
             val bleAirohaFallbackRunnable = Runnable {
                 synchronized(probeTimerLock) {
                     pendingBleAirohaFallbackRunnable = null
@@ -2490,8 +2484,7 @@ object MoondropProtocolClient {
     private fun sendGetUserCurveChunksInternal() {
         val expectedBands = activeProfile.defaultBandCount
         if (expectedBands > 7) {
-            // GAIA Music Processing (0x05) user-curve query:
-            // Query >7-band curves in chunks of at most 7 bands: [0..6] then [7..N-1].
+            // Firmware expects >7-band curves queried in chunks of at most 7 bands: [0..6] then [7..N-1].
             var start = 0
             while (start < expectedBands) {
                 val end = minOf(start + 7, expectedBands) - 1
@@ -2592,7 +2585,7 @@ object MoondropProtocolClient {
                     if (path == F_ANC_V3) {
                         logInfo("TX ANC_V3 SET_MODE (${mode.label} -> dev=$devValue)")
                         sendCommand(F_ANC_V3, C_ANC3_SET_MODE, byteArrayOf(devValue))
-                        // ANC v3 Anti-Wind is a dedicated 0/1 command (0x06)
+                        // ANC V3 (0x21) toggles Anti-Wind via dedicated 0/1 command 0x06.
                         if (mode == AncMode.WIND) {
                             sendCommandPaced(F_ANC_V3, C_ANC3_SET_ANTI_WIND, byteArrayOf(0x01))
                         } else if (activeProfile.supportsWind) {
@@ -2673,11 +2666,9 @@ object MoondropProtocolClient {
         masterEnabled: Boolean? = null,
     ) {
         val path = resolveAncSwitchFeatureId()
-        // Hardware ANC switch-cycle wire constraints:
-        // - V1 AUDIO_CURATION (0x08 — Space Travel 2, ST2 Ultra, Robin, Moca, GA2, etc.) ONLY
-        //   accepts wire byte[4] = 0 (ON_OFF_TP, clockwise) or 1 (OFF_ON_TP, counter-clockwise);
-        //   values 2..5 are rejected/reset to 0 by Bluetrum V1 firmware!
-        // - V2/V3 (0x20 / 0x21 — Pudding, Mirage, Sparxie, Dots) accept all 6 codes 0..5.
+        // V1 AUDIO_CURATION (0x08 — Space Travel 2, ST2 Ultra, Robin, Moca, GA2, etc.) only
+        // accepts byte[4] = 0 (ON_OFF_TP) or 1 (OFF_ON_TP); Bluetrum V1 firmware resets 2..5 to 0.
+        // V2/V3 (0x20 / 0x21 — Pudding, Mirage, Sparxie, Dots) accept all 6 codes 0..5.
         val effectiveOrder = if (path == F_AUDIO_CURATION) {
             when (order) {
                 AncSwitchOrder.ON_TP_OFF,
@@ -2719,8 +2710,7 @@ object MoondropProtocolClient {
             logInfo("TX ANC SET_SWITCH_CONF (feat=0x${path.toString(16)}, ui=${order.name} -> wire=${effectiveOrder.name}, $payloadSuffix)")
             sendCommand(path, C_AC_SET_SWITCH_CONF, payload)
             // Only do a 0x29 readback on V2/V3 (0x20/0x21). Bluetrum V1 (0x08) firmware
-            // echoes the accepted 5 bytes on 0x2A ACK, whereas 0x29 always reads byte[4]=0x00
-            // (firmware already settles switch-config state after 0x2A without re-querying 0x29).
+            // echoes the accepted 5 bytes on 0x2A ACK, whereas 0x29 always reads byte[4]=0x00.
             if (path != F_AUDIO_CURATION) {
                 mainHandler.postDelayed({
                     ioExecutor.execute {
@@ -2888,8 +2878,8 @@ object MoondropProtocolClient {
     }
 
     /**
-     * Disconnects a specific host device from the earbuds via F_ONEBRINGTWO
-     * command 0x07 with the 6-byte raw MAC address payload.
+     * Disconnects a specific host device from the earbuds via F_ONEBRINGTWO (0x14)
+     * command 0x07 with a 6-byte raw MAC address payload.
      */
     fun disconnectDualDeviceHost(macAddress: String) {
         val hex = macAddress.replace(":", "").trim()
@@ -3666,7 +3656,7 @@ object MoondropProtocolClient {
                     detectedAncPath = F_ANC_V2
                     logInfo("Locked ANC path: ANC_V2 (0x20)")
                 }
-                // ANC v2 (0x20) notifications use command 0x01 for mode changes (0x02 is switch conf)
+                // ANC_V2 (0x20) notifications use command 0x01 for mode changes and 0x02 for switch conf.
                 if (command == C_AC_GET_SWITCH_CONF || (pduType == PDU_NOTIFICATION && command == 0x02)) {
                     parseAncSwitchConfPayload(payload, activeBtMac)
                 } else if (command == C_ANC2_GET_CURRENT_MODE || command == C_ANC2_SET_MODE ||
@@ -3681,7 +3671,7 @@ object MoondropProtocolClient {
                     detectedAncPath = F_ANC_V3
                     logInfo("Locked ANC path: ANC_V3 (0x21)")
                 }
-                // ANC v3 (0x21) wire message mapping:
+                // ANC_V3 (0x21) command layout:
                 // Notifications: 0x01 = Mode, 0x02 = SwitchConf, 0x03 = AntiWind
                 // Responses:     0x03 = Mode, 0x05 = AntiWind, 0x29 = SwitchConf
                 when {
@@ -3959,7 +3949,7 @@ object MoondropProtocolClient {
                             }
                         }
                         C_DUAL_GET_CURRENT_DEVICE, C_DUAL_GET_NEXT_DEVICE -> {
-                            // Dual-device host payload: [0]=deviceNum, [1..6]=6-byte MAC, [7..end]=UTF-8 host name
+                            // Payload: [0]=deviceNum, [1..6]=6-byte MAC, [7..end]=UTF-8 host name
                             val slotIndex = if (command == C_DUAL_GET_CURRENT_DEVICE) 0 else 1
                             if (payload.size >= 7) {
                                 val deviceNum = payload[0].toInt() and 0xFF
@@ -4048,8 +4038,8 @@ object MoondropProtocolClient {
                 dynamicBassSupported = it.dynamicBassSupported || supportedFeatures.contains(F_DYBASS),
             )
         }
-        // Register GAIA notifications for every discovered
-        // relevant feature and query newly discovered capabilities that weren't statically enabled.
+        // Register notifications for every discovered relevant feature and query capabilities
+        // that were not statically enabled.
         val discoveredSnapshot = supportedFeatures.toList()
         ioExecutor.execute {
             if (!isLinkActive()) return@execute
@@ -4409,8 +4399,8 @@ object MoondropProtocolClient {
                     if (!waitingForMoreChunks) {
                         lastEqBandCount = mergedProfile.bands.size.coerceAtMost(PeEqCodec.MAX_BANDS)
                     }
-                    // Official 10-band Bluetrum firmwares may return bands 0..6 first (7-band chunk);
-                    // request the remaining bands [7..N-1] once if needed.
+                    // 10-band Bluetrum firmwares may return bands 0..6 first (7-band chunk);
+                    // request remaining bands [7..N-1] once if needed.
                     if (waitingForMoreChunks && !eqFollowUpRequested) {
                         eqFollowUpRequested = true
                         val nextStart = (chunk.endBand + 1).toByte()
@@ -4533,7 +4523,6 @@ object MoondropProtocolClient {
                 }
             }
 
-            // 2. Close GAIA SPP/BLE sockets
             closeLinksInternal()
 
             // 3. Best-effort Android Bluetooth profile disconnect (A2DP + HFP) for non-dual-device models

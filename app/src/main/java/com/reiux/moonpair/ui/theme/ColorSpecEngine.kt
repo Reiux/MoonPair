@@ -32,7 +32,7 @@ data class SeedColorPreset(
 )
 
 /**
- * 18 curated seed colors (adapted from InstallerX-Revived's PresetColors with HyperOS blue).
+ * 18 preset seed colors for theme palette customization.
  */
 val PRESET_SEED_COLORS: List<SeedColorPreset> = listOf(
     SeedColorPreset("hyper_blue", Color(0xFF3482FF)),

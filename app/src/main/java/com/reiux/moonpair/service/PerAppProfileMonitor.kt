@@ -72,7 +72,6 @@ object PerAppProfileMonitor {
     private var lastConnectedMac: String? = null
     private var lastOnConnectAppliedMac: String? = null
 
-    // Multi-field snapshots for Revert-on-Exit & Voice Call Auto-Scene
     private var ruleRevertSnapshot: SceneRevertSnapshot? = null
     private var voiceCallSceneActive: Boolean = false
     private var voiceCallRevertSnapshot: SceneRevertSnapshot? = null
@@ -277,7 +276,6 @@ object PerAppProfileMonitor {
         }
         lastConnectedMac = currentMac
 
-        // On-Connect Default Scene (runs once per device connection session)
         if (lastOnConnectAppliedMac != currentMac) {
             lastOnConnectAppliedMac = currentMac
             settings.onConnectScenes[deviceKey]?.let { onConnect ->

@@ -155,7 +155,6 @@ class TuningRecipeCodecTest {
         val qr = CompactQrCodec.encode(uri)
         assertNotNull("QR encode should succeed for compact recipe URI", qr)
 
-        // Direct matrix decode
         assertEquals(uri, CompactQrCodec.decodeMatrix(qr!!))
 
         // Synthetic gallery screenshot (quiet zone = 4 modules, scale = 6 px/module)

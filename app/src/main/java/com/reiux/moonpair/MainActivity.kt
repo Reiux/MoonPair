@@ -462,7 +462,7 @@ private fun MoonPairRootHost() {
     val tokens = MoondropDesign.tokens
     val layoutDirection = LocalLayoutDirection.current
 
-    // 1:1 BakaSU / MIUIX NavDisplay predictive-back host — used exclusively for the HyperOS theme
+    // Predictive-back navigation host used only by the HyperOS theme
     val backStack = rememberSaveable(saver = HyperOsBackStackSaver) {
         mutableStateListOf<NavKey>(HyperOsNavRoute.Main)
     }
@@ -644,7 +644,6 @@ private fun MoonPairApp(
     }
     var showDevicePickerSheet by rememberSaveable { mutableStateOf(false) }
 
-    // Pre-warm / re-localize the Target Response Library cache whenever app or system language changes
     val configLocaleTag = LocalConfiguration.current.locales.get(0)?.toLanguageTag().orEmpty()
     LaunchedEffect(settings.appLanguage, configLocaleTag) {
         TargetLibraryRepository.fetchCatalog(
@@ -749,7 +748,6 @@ private fun MoonPairApp(
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var isBackgroundRestricted by remember { mutableStateOf(checkBackgroundRestricted()) }
 
-    // Auto-sync battery & earbud status every time the app resumes or returns from background!
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -813,8 +811,7 @@ private fun MoonPairApp(
     } else {
         null
     }
-    // Keep HyperOS Liquid Glass Floating Navigation Bar centered at the bottom on phones, foldables,
-    // and tablets alike whenever enabled on Android 13+; use the side rail when disabled or in other themes.
+    // Keep the HyperOS floating bottom bar centered at the bottom across all screen sizes when enabled on Android 13+; use the side rail otherwise.
     val useHyperOsFloatingBottomBar = style == AppThemeStyle.HYPEROS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         settings.hyperOsFloatingNavBar
@@ -900,7 +897,6 @@ private fun MoonPairApp(
         }
     }
 
-    // Adaptive Root Shell wrapped in AppThemeBackdrop so atmospheric wash / true black / Monet surface flow edge-to-edge
     AppThemeBackdrop(
         showAura = currentTab == HomeTab.DEVICE || currentTab == HomeTab.EQUALIZER,
     ) {
@@ -1187,8 +1183,7 @@ private fun MoonPairApp(
                 }
             }
 
-            // No BackHandler on MainActivity: Android SystemUI handles native Back-to-Home Predictive Back
-            // on every root tab, and native Cross-Activity Predictive Back on SoundStudio / Advanced / Onboarding!
+            // Leave BackHandler unset so Android handles predictive back-to-home on root tabs and cross-activity transitions on sub-screens.
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -2521,7 +2516,7 @@ private fun DeviceTabScreen(
         }
     }
 
-    // Track directional motion when switching devices so transitions slide playfully in tap direction
+    // Track device index changes so horizontal transitions slide toward the tapped direction
     val currentDevIndex = state.knownDevices.indexOfFirst { it.macAddress == state.macAddress }.coerceAtLeast(0)
     var prevDevIndex by remember { mutableStateOf(currentDevIndex) }
     var slideDirection by remember { mutableStateOf(1) }
@@ -2591,7 +2586,7 @@ private fun DeviceTabScreen(
 
     val heroCardContent: @Composable () -> Unit = {
         if (style == AppThemeStyle.EXPRESSIVE) {
-            // Tightened Material 3 Expressive Device Hero so Noise Control sits above the fold
+            // Compact Expressive hero so the noise-control row fits above the fold
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2985,7 +2980,6 @@ private fun DeviceTabScreen(
                     }
                 }
             } else {
-            // Native HyperOS floating hero (clean artwork + name + status pill, no bulky hero buttons)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3099,7 +3093,6 @@ private fun DeviceTabScreen(
                 }
             }
         } else if (isWideDeskHero) {
-            // Wide Desk Showcase for Acoustic Studio & Monolith: artwork left, title + status + battery right
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3208,7 +3201,6 @@ private fun DeviceTabScreen(
                 }
             }
         } else {
-            // Open floating hero for Acoustic Studio & Monolith (no heavy outer card!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3606,7 +3598,6 @@ private fun DeviceTabScreen(
                         }
                     }
 
-                    // Clickable Parametric EQ preview card directly below Noise Control / Ambient Sound across all themes
                     if (style == AppThemeStyle.HYPEROS) {
                         MiuixCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -3804,8 +3795,6 @@ private fun DeviceTabScreen(
         item(key = "device_secondary_controls_animated") {
             wrapControlsPane(false) {
                 if (!state.isUsbDevice) {
-                    // Option C — Theme-Native Device Controls Hub:
-                    // HyperOS -> single grouped MiuixCard; Expressive / Studio / Monolith -> 2-column Bento grid
                     DeviceControlsHub(
                         state = state,
                         settings = settings,
@@ -3923,8 +3912,6 @@ private fun DeviceTabScreen(
                         val avail = com.reiux.moonpair.usb.RigSwitchPlanner.availableRigsForDac(settings.iemRigs, activeDacKey)
                         avail.firstOrNull { it.id == settings.activeRigIdByDac[activeDacKey] }?.name
                     }
-                    // Theme-Native USB Controls Hub — 1:1 parity with TWS DeviceControlsHub:
-                    // HyperOS -> single grouped MiuixCard; Expressive / Studio / Monolith -> 2-column Bento grid
                     UsbDeviceControlsHub(
                         state = state,
                         onSelectDacWorkMode = onSelectDacWorkMode,
@@ -5976,7 +5963,6 @@ private fun SettingsTabScreen(
     }
 
     val setupBannerItems: LazyListScope.() -> Unit = {
-        // Conditional Setup Banner — vanishes automatically once all permissions & background access are granted
         val showBgRestrictedWarning = isBackgroundRestricted && settings.backgroundMonitorEnabled
         val missingCount = (if (!hasRuntimePermissions) 1 else 0) +
             (if (!hasOverlayPermission) 1 else 0) +
@@ -6095,7 +6081,6 @@ private fun SettingsTabScreen(
     }
 
     val appearancePaneItems: LazyListScope.() -> Unit = {
-        // Group 0: Appearance (Theme & Appearance sub-screen + Language)
         item {
             Column(
                 modifier = Modifier
@@ -6210,7 +6195,6 @@ private fun SettingsTabScreen(
     }
 
     val generalToggleItems: LazyListScope.() -> Unit = {
-        // Group 1: General
         item {
             Column(
                 modifier = Modifier
@@ -6382,7 +6366,6 @@ private fun SettingsTabScreen(
     }
 
     val systemPaneItems: LazyListScope.() -> Unit = {
-        // Group 2: System
         item {
             Column(
                 modifier = Modifier

@@ -186,9 +186,8 @@ internal fun CompactGraphComparePill(
 }
 
 /**
- * Clean 4-theme + Desk Mode Studio Tools bottom sheet holding secondary audiophile controls
- * (History, Copy A<->B, Reset flat, Preamp trim, Import/Export, Guide)
- * so the main tuning canvas stays calm and uncluttered.
+ * Bottom sheet for secondary Sound Studio tools (history, A/B copy, flat reset, preamp trim,
+ * import/export, guide).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -262,7 +261,6 @@ internal fun StudioToolsSheet(
                 )
             }
 
-            // Section 1: History & A/B actions (2x2 symmetrical grid)
             Text(
                 text = if (isMonolith) stringResource(R.string.studio_tools_history).uppercase() else stringResource(R.string.studio_tools_history),
                 style = MaterialTheme.typography.labelLarge,
@@ -309,7 +307,6 @@ internal fun StudioToolsSheet(
                 }
             }
 
-            // Section 2: Headroom, Import/Export, Guide
             Text(
                 text = if (isMonolith) stringResource(R.string.studio_tools_files).uppercase() else stringResource(R.string.studio_tools_files),
                 style = MaterialTheme.typography.labelLarge,

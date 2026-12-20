@@ -526,7 +526,6 @@ fun AboutTabScreen(
     }
 
     val linksPaneItems: LazyListScope.() -> Unit = {
-        // Developer Section
         item {
             if (isExpressive) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -663,7 +662,6 @@ fun AboutTabScreen(
             }
         }
 
-        // Help & FAQ Section (4-theme card opening collapsible FAQ sheet)
         item {
             val faqTitle = stringResource(R.string.about_faq_title)
             val faqSub = stringResource(R.string.about_faq_sub)
@@ -833,7 +831,6 @@ fun AboutTabScreen(
             }
         }
 
-        // Credits & Acknowledgements Section (Collapsible Accordion across all 4 themes)
         item {
             val chevronRotation by animateFloatAsState(
                 targetValue = if (creditsExpanded) 180f else 0f,
@@ -1389,7 +1386,6 @@ fun AboutTabScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 12.dp else 18.dp),
                 ) {
-                    // Portrait keeps Hero -> Developer -> Credits -> Disclaimer order
                     item {
                         AboutHeroCard(isWideLayout = false)
                     }
@@ -1573,7 +1569,6 @@ private fun AboutHeroCard(
                 }
             }
         } else {
-        // Borderless floating icon + title + version on canvas
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1619,7 +1614,6 @@ private fun AboutHeroCard(
         }
         }
     } else if (style == AppThemeStyle.MONOLITH) {
-        // Nothing X industrial About hero: dashed concentric ring, crimson status dot, uppercase Doto display title
         ThemedCard(
             modifier = Modifier.fillMaxWidth(),
             containerColor = tokens.cardElevated,
@@ -1794,7 +1788,6 @@ private fun AboutHeroCard(
             }
         }
     } else {
-        // Acoustic Studio (Technics) hero: concentric 0.5dp hairline ring + warm Champagne / Studio Cyan radial spotlight
         ThemedCard(
             modifier = Modifier.fillMaxWidth(),
             containerColor = tokens.cardElevated,
@@ -1978,7 +1971,6 @@ private fun AboutDisclaimerCard() {
             )
         }
     } else if (style == AppThemeStyle.HYPEROS) {
-        // Authentic HyperOS About footnote sits cleanly on the canvas with no outer card box
         Text(
             text = disclaimerText,
             style = MaterialTheme.typography.bodySmall,
@@ -2637,7 +2629,6 @@ private fun AppUpdateAvailableDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             com.reiux.moonpair.ui.components.ThemedSheetDragHandle()
-            // Pinned Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2711,7 +2702,6 @@ private fun AppUpdateAvailableDialog(
                 }
             }
 
-            // Scrollable Markdown Changelog Container
             if (update.releaseNotes.isNotBlank()) {
                 val notesShape = when {
                     isExpressive -> RoundedCornerShape(20.dp)
@@ -2750,7 +2740,6 @@ private fun AppUpdateAvailableDialog(
                 }
             }
 
-            // Pinned Action Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

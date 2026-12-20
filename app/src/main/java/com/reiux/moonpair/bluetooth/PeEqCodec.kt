@@ -260,8 +260,7 @@ object PeEqCodec {
     }
 
     /**
-     * Encodes a PEQ profile as one or more GAIA 0x05 cmd 0x06 chunks (max 7 bands per packet),
-     * splitting into 7-band wire chunks:
+     * Encodes a PEQ profile as one or more GAIA 0x05 cmd 0x06 chunks (max 7 bands per packet):
      * - 5-band earbuds -> 1 packet `[0x00, 0x04, preamp, 5 * 7B]` (39B)
      * - 10-band earbuds -> 2 packets `[0x00, 0x06, preamp, 7 * 7B]` (53B) + `[0x07, 0x09, preamp, 3 * 7B]` (25B)
      */
@@ -908,9 +907,9 @@ object PeEqCodec {
     }
 
     /**
-     * Computes the 20-byte Q2.30 little-endian fixed-point biquad coefficients
-     * [b0, b1, b2, -a1, -a2] at Fs = 96 kHz for SPV USB DSPs, using real band Q
-     * for Low Shelf / High Shelf slope: sqrt((A + 1/A) * (1/Q - 1) + 2).
+     * Computes 20-byte Q2.30 little-endian fixed-point biquad coefficients
+     * [b0, b1, b2, -a1, -a2] for SPV DSPs (default Fs = 96 kHz), using band Q
+     * for Low/High Shelf slope: sqrt((A + 1/A) * (1/Q - 1) + 2).
      */
     fun encodeSpvBiquad(band: Band, sampleRate: Double = WALKPLAY_SAMPLE_RATE): ByteArray {
         val safeSampleRate = if (sampleRate.isFinite()) sampleRate.coerceIn(8000.0, 384000.0) else WALKPLAY_SAMPLE_RATE

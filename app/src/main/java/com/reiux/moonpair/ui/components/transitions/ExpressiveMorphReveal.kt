@@ -22,9 +22,8 @@ private const val LOBE_COUNT = 9
 private val TWO_PI = (2.0 * PI).toFloat()
 
 /**
- * Material 3 Expressive 9-lobed scalloped blossom reveal that organically rotates
- * and relaxes into a soft circle as it clears the viewport, accented with layered
- * Monet tonal petal strokes along the blooming frontier.
+ * Material 3 Expressive 9-lobed blossom reveal that rotates and widens into a circle
+ * across the viewport with layered tonal strokes along the edge.
  */
 fun DrawScope.drawExpressiveMorphReveal(
     oldFrame: ImageBitmap,
@@ -68,14 +67,12 @@ fun DrawScope.drawExpressiveMorphReveal(
 
     val edgeFade = if (p > 0.86f) ((1f - p) / 0.14f).coerceIn(0f, 1f) else 1f
     if (radius > 2f && edgeFade > 0.01f) {
-        // Outer soft scalloped halo stroke
         drawPath(
             path = primaryBlossomPath,
             color = containerColor.copy(alpha = 0.34f * edgeFade),
             style = Stroke(width = 14.dp.toPx(), join = StrokeJoin.Round),
         )
 
-        // Counter-rotated subtle secondary scalloped petal ribbon
         val secondaryBlossomPath = buildBlossomPath(
             cx = center.x,
             cy = center.y,
@@ -89,14 +86,12 @@ fun DrawScope.drawExpressiveMorphReveal(
             style = Stroke(width = 4.5.dp.toPx(), join = StrokeJoin.Round),
         )
 
-        // Crisp primary scalloped rim
         drawPath(
             path = primaryBlossomPath,
             color = primaryColor.copy(alpha = 0.90f * edgeFade),
             style = Stroke(width = 2.5.dp.toPx(), join = StrokeJoin.Round),
         )
 
-        // Soft inner specular highlight
         val innerRadius = (radius - 2.dp.toPx()).coerceAtLeast(1f)
         val innerSpecularPath = buildBlossomPath(
             cx = center.x,

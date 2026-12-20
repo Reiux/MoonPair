@@ -4,10 +4,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Pure-Kotlin, zero-dependency QR Code Byte-Mode ECC Level M encoder & gallery decoder
- * (ISO/IEC 18004 Versions 1..10, up to 213 UTF-8 bytes — plenty for 5..32 band MoonPair recipes).
- *
- * Keeps the APK lean with zero third-party barcode libraries and zero CAMERA permission.
+ * Pure-Kotlin QR Code Byte-Mode ECC Level M encoder and gallery decoder
+ * (ISO/IEC 18004 Versions 1..10, up to 213 UTF-8 bytes) with no third-party
+ * barcode dependencies or CAMERA permission.
  */
 data class QrMatrix(
     val version: Int,

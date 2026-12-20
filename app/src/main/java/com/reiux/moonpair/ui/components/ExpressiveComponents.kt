@@ -1983,7 +1983,6 @@ fun ThemedBatteryIcon(
         val bodyHeight = size.height
         val cornerPx = (if (style == AppThemeStyle.MONOLITH) 1.8.dp else 2.8.dp).toPx()
 
-        // Outer battery shell
         drawRoundRect(
             color = outlineColor,
             topLeft = Offset(strokePx / 2f, strokePx / 2f),
@@ -1992,7 +1991,6 @@ fun ThemedBatteryIcon(
             style = Stroke(width = strokePx),
         )
 
-        // Terminal nub on right
         val nubHeight = bodyHeight * 0.44f
         val nubTop = (bodyHeight - nubHeight) / 2f
         drawRoundRect(
@@ -2002,7 +2000,6 @@ fun ThemedBatteryIcon(
             cornerRadius = CornerRadius(nubWidth * 0.45f, nubWidth * 0.45f),
         )
 
-        // Smooth level fill
         if (clamped != null && clamped > 0) {
             val inset = strokePx + 1.1.dp.toPx()
             val maxFillW = (bodyWidth - inset * 2f).coerceAtLeast(0f)
@@ -2266,7 +2263,6 @@ fun ThemedHomeEqPreview(
                 val curveBrush = Brush.horizontalGradient(
                     colors = listOf(tokens.eqCurveStart, tokens.eqCurveEnd),
                 )
-                // Soft atmospheric outer glow
                 drawPath(
                     path = curvePath,
                     brush = Brush.horizontalGradient(
@@ -2281,7 +2277,6 @@ fun ThemedHomeEqPreview(
                         join = StrokeJoin.Round,
                     ),
                 )
-                // Main glowing curve
                 drawPath(
                     path = curvePath,
                     brush = curveBrush,
@@ -2314,7 +2309,6 @@ fun ThemedHomeEqPreview(
                     pathEffect = dashEffect,
                 )
 
-                // Crisp crimson technical stroke
                 drawPath(
                     path = curvePath,
                     color = Color(0xFFD71921),
@@ -2325,7 +2319,6 @@ fun ThemedHomeEqPreview(
                     ),
                 )
 
-                // Sharp band nodes
                 val outerR = 3.5.dp.toPx()
                 val innerR = 2.2.dp.toPx()
                 bandPoints.forEach { (xNorm, db) ->
@@ -2394,7 +2387,6 @@ fun ThemedHomeEqPreview(
                 val curveStart = tokens.eqCurveStart
                 val curveEnd = tokens.eqCurveEnd
 
-                // Soft electric-blue glow fill
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
@@ -2405,7 +2397,6 @@ fun ThemedHomeEqPreview(
                         ),
                     ),
                 )
-                // Soft outer blue halo
                 drawPath(
                     path = curvePath,
                     brush = Brush.horizontalGradient(
@@ -2420,7 +2411,6 @@ fun ThemedHomeEqPreview(
                         join = StrokeJoin.Round,
                     ),
                 )
-                // Smooth electric blue gradient curve
                 drawPath(
                     path = curvePath,
                     brush = Brush.horizontalGradient(
@@ -2674,8 +2664,8 @@ fun isMoondropDotsModel(deviceName: String): Boolean =
 
 /**
  * Maps Moondrop GAIA `GET_EARBUD_COLOR` (`0x00` cmd `0x12`) codes (`0xF0..0xF5` or `0..5`)
- * and user-selected colorway finishes (e.g. MOONDROP Dots Pink/White/Black) to a studio-accurate
- * [ColorFilter] over the base CDN artwork.
+ * and manual colorway selections (e.g. MOONDROP Dots Pink/White/Black) to a [ColorFilter]
+ * over the base artwork.
  */
 fun earbudColorFilterFor(
     deviceName: String,
@@ -2747,9 +2737,9 @@ fun earbudColorFilterFor(
     )
 
     return when (normalized) {
-        // Warm creamy cocoa-coffee brown (#A69386)
+        // Coffee colorway (#A69386)
         0xF3 -> puddingChromaMatrix(kR = -0.62f, kG = -0.38f, kB = 0.26f)
-        // Warm stone-grey colorway (#B8B6AE, neutral cast)
+        // Stone-grey colorway (#B8B6AE, neutral balance)
         0xF4 -> {
             val m = ColorMatrix().apply { setToSaturation(0.10f) }
             val tint = ColorMatrix(
@@ -2763,8 +2753,7 @@ fun earbudColorFilterFor(
             m.timesAssign(tint)
             ColorFilter.colorMatrix(m)
         }
-        // Matte obsidian-slate (#2B3038) colorway — preserves ribbed faceplate & 3D contours on dark/light
-        // themes while keeping the clear acrylic lid and translucent white eartips untouched.
+        // Matte obsidian-slate colorway (#2B3038); keeps the clear acrylic lid and white eartips neutral.
         0xF5 -> puddingChromaMatrix(kR = -2.14f, kG = -1.52f, kB = -0.66f)
         // Default yellow colorway
         else -> null
@@ -2956,7 +2945,6 @@ fun EarbudProductHero(
                 }
                 val sameDevice = targetState.deviceName == initialState.deviceName
                 if (sameDevice) {
-                    // Same device artwork finished downloading: clean soft fade without sliding
                     val enterScale = if (motion != null) {
                         scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec())
                     } else {
@@ -3156,7 +3144,6 @@ fun EarbudProductHero(
                         }
                     }
                 } else if (art.fallbackRes != R.drawable.ic_earbud_fallback) {
-                    // Bundled full-color transparent PNG product artwork (e.g. Echo-A USB-C DAC)
                     Image(
                         painter = painterResource(id = art.fallbackRes),
                         contentDescription = art.deviceName,
@@ -3169,7 +3156,6 @@ fun EarbudProductHero(
                             .alpha(imageAlpha),
                     )
                 } else if (allowFallback) {
-                    // Only show spinner if image genuinely isn't on disk after 220ms
                     ThemedSpinner(size = if (style == AppThemeStyle.EXPRESSIVE) 44.dp else 32.dp)
                 } else {
                     Spacer(modifier = Modifier.height(imageHeight))
@@ -4133,7 +4119,6 @@ private fun SlidingAncTrack(
                     .padding(innerPadding),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                // Single spring-animated sliding pill
                 if (slotWidthPx > 0f) {
                     val slotWidthDp = with(density) { slotWidthPx.toDp() }
                     Surface(
@@ -4152,7 +4137,6 @@ private fun SlidingAncTrack(
                     ) {}
                 }
 
-                // Foreground icon row
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -4197,7 +4181,7 @@ private fun SlidingAncTrack(
             }
         }
 
-        // Clean label row underneath (using compact "Transp." when 4+ modes so zero ellipsis!)
+        // Use compact "Transp." when 4+ modes are shown so labels fit without ellipsis
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4262,9 +4246,6 @@ private fun SlidingAncTrack(
     }
 }
 
-/**
- * Adaptive noise-control selector across Expressive, HyperOS, Studio, and Monolith themes.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AncModeSelector(
@@ -4873,7 +4854,6 @@ fun ExpressiveSwitch(
         }
 
         AppThemeStyle.MONOLITH -> {
-            // Stark 48x28dp industrial toggle: 1dp border when off, crimson track when on, crisp white circle thumb
             val trackColor by animateColorAsState(
                 targetValue = if (checked) tokens.accent else tokens.track,
                 animationSpec = tween(160),

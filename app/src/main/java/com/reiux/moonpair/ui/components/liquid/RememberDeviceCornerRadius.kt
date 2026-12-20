@@ -15,8 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Dynamically calculates the device's physical display corner radius for 1:1 MIUIX NavDisplayEffects.
- * Matches BakaSU's `rememberDeviceCornerRadius`.
+ * Calculates the device's physical display corner radius for MIUIX NavDisplayEffects.
  */
 @Composable
 fun rememberDeviceCornerRadius(defaultRadius: Dp = 0.dp): Dp {

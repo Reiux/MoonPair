@@ -151,7 +151,6 @@ object RigSwitchPlanner {
         return ((clamped * maxStreamIndex) / 100.0).toInt().coerceIn(0, maxStreamIndex)
     }
 
-    /** Converts Android AudioManager stream index to 0..100 percent for comparison. */
     fun percentForMediaIndex(currentIndex: Int, maxStreamIndex: Int): Int {
         if (maxStreamIndex <= 0) return 0
         return ((currentIndex.coerceIn(0, maxStreamIndex) * 100.0) / maxStreamIndex).roundToInt().coerceIn(0, 100)

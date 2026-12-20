@@ -135,8 +135,8 @@ object SquiglinkEqParser {
     }
 
     /**
-     * Adapts any PEQ profile seamlessly across devices with different hardware band counts
-     * (e.g., 5-band BT earbud <-> 8-band Echo-A <-> 9-band Synopsys <-> 10/32-band SPV).
+     * Adapts a PEQ profile to [targetBandCount] (e.g. 5-band BT, 8-band Echo-A, 9-band Synopsys,
+     * or 10/32-band SPV), refitting via [StudioDspEngine] when downsampling or converting unsupported filter types.
      */
     fun adaptProfileToBandCount(
         profile: PeEqCodec.Profile,
@@ -181,7 +181,6 @@ object SquiglinkEqParser {
             return kept
         }
 
-        // Pad with neutral 0 dB bands at unused default frequencies
         val defaults = PeEqCodec.defaultPreviewProfile(safeTarget).bands
         val out = sanitizedSource.toMutableList()
         for (candidate in defaults) {

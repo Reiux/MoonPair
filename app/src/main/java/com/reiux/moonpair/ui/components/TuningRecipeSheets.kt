@@ -220,7 +220,7 @@ fun ShareTuningRecipeSheet(
                 )
             }
 
-            // Optional coupler/rig tag for honest cross-device rebase guarding
+            // Optional coupler/rig tag for cross-device rebase checks
             Text(
                 text = stringResource(R.string.custom_fr_rig_label),
                 style = MaterialTheme.typography.labelLarge,
@@ -431,7 +431,6 @@ fun ImportTuningRecipeSheet(
                     )
                 }
             } else {
-                // Explicit Preview & Apply confirmation view (never silent!)
                 ThemedCard(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -456,7 +455,6 @@ fun ImportTuningRecipeSheet(
                     }
                 }
 
-                // Rig-Guarded Rebase notice when user has a bound Custom FR
                 if (activeCustomFr != null) {
                     val eval = RigCompatibilityGuard.evaluate(recipe.measurementRig, activeCustomFr.rig)
                     when (eval) {

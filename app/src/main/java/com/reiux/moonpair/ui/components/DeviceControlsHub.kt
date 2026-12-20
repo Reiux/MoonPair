@@ -162,10 +162,8 @@ private data class BentoControlTileModel(
 )
 
 /**
- * Option C — Theme-Native Device Controls Hub:
- * - HyperOS: Single grouped MiuixCard (`SuperArrow` / `SuperSwitch` / `WindowDropdown`).
- * - Material 3 Expressive, Acoustic Studio, Monolith: 2-column Bento grid tailored per theme.
- * Detail controls (Output Gain, Dual-Device, Prompt Sound, Spatial Audio) open focused bottom sheets.
+ * Theme-adaptive device controls hub: a grouped [MiuixCard] for HyperOS, or a 2-column grid
+ * for Expressive, Studio, and Monolith. Detail controls open in focused bottom sheets.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -478,7 +476,6 @@ fun DeviceControlsHub(
             }
         }
     } else {
-        // 2-Column Bento Grid tailored for Material 3 Expressive, Acoustic Studio, and Monolith
         val tiles = buildList {
             if (showGain) {
                 add(
@@ -1013,7 +1010,6 @@ private fun BentoControlTile(
         val statusIndicator: @Composable () -> Unit = {
             when (style) {
                 AppThemeStyle.STUDIO -> {
-                    // Technics / Acoustic Studio precision linear LED bar
                     Box(
                         modifier = Modifier
                             .width(if (tile.active) 18.dp else 10.dp)
@@ -2006,10 +2002,8 @@ private fun DualDeviceSheet(
 }
 
 /**
- * Theme-Native USB DAC / DSP Controls Hub — 1:1 counterpart to [DeviceControlsHub]:
- * - HyperOS: Single grouped MiuixCard (`WindowDropdown` / `SuperSwitch` / `SuperArrow`).
- * - Material 3 Expressive, Acoustic Studio, Monolith: Responsive 2/3/4-column Bento grid
- *   sharing [BentoControlTile] and [ThemedControlSheet] with TWS devices.
+ * USB DAC / DSP counterpart to [DeviceControlsHub]: a grouped [MiuixCard] for HyperOS,
+ * or a responsive multi-column grid sharing [BentoControlTile] and [ThemedControlSheet].
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

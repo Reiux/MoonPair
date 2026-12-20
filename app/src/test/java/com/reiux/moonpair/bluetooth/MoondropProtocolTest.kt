@@ -42,7 +42,6 @@ class MoondropProtocolTest {
         assertEquals(LegacyTouchGesture.UNDEFINED, bySlot[LegacyTouchSlot.VOLUME_DOWN]?.gesture)
         assertEquals(LegacyTouchGesture.LONG_PRESS_3S, bySlot[LegacyTouchSlot.ENABLE_ANC]?.gesture)
 
-        // Exact byte-for-byte round trip
         assertArrayEquals(raw, parsed.toSetPayload())
 
         // Modifying a gesture preserves exact ear nibble and 12-byte length
@@ -114,7 +113,6 @@ class MoondropProtocolTest {
         assertNull(singleRight.displayLeftBattery)
         assertEquals(100, singleRight.displayRightBattery)
 
-        // When Left is online (70%) and Right is offline (null)
         val singleLeft = MoondropDeviceState(
             leftBattery = 70,
             rightBattery = null,
@@ -255,7 +253,7 @@ class MoondropProtocolTest {
         assertTrue(PeEqCodec.roundTrips(fiveChunks[0]))
 
         // 10-band Bluetrum (Pudding / Mirage / Sparxie / Dots / The Garden / EVO 2):
-        // 10-band PEQ splits into max 7 bands per packet: [0..6]=53B + [7..9]=25B
+        // Splits at 7 bands per packet: [0..6]=53B + [7..9]=25B
         val tenBands = PeEqCodec.TEN_BAND_DEFAULT_FREQS.mapIndexed { idx, hz ->
             PeEqCodec.Band(freq = hz, gainDb = ((idx % 5) - 2) * 1.0f, q = 1.41f)
         }
@@ -303,14 +301,13 @@ class MoondropProtocolTest {
 
         val unwrapped = GaiaBleFraming.unwrap(wrapped)
         assertArrayEquals(barePdu, unwrapped)
-        // Bare PDU passes through untouched
         assertFalse(GaiaBleFraming.isAirohaWrapped(barePdu))
         assertArrayEquals(barePdu, GaiaBleFraming.unwrap(barePdu))
     }
 
     @Test
     fun deviceProfiles_edge2SingerAdaptiveAndGainDefaultsFixed() {
-        // Edge 2 Bluetooth name advertises as "MOONDROPEDGE2" without spaces
+        // EDGE 2 Bluetooth firmware advertises "MOONDROPEDGE2" without spaces
         val edge2Compact = DeviceProfiles.resolveBt("MOONDROPEDGE2")
         assertEquals("EDGE 2", edge2Compact.keyword)
         assertEquals(4, edge2Compact.ancV2SetMap?.get(AncMode.ADAPTIVE))
@@ -322,7 +319,7 @@ class MoondropProtocolTest {
         assertEquals("SINGER HEADPHONE", DeviceProfiles.resolveBt("MOONDROP Singer").keyword)
         assertFalse(DeviceProfiles.resolveBt("Singer").supportsAncSwitchConf)
 
-        // Nicole Reeyn & The Garden map ADAPTIVE via ancV2SetMap; The Garden uses AirohaPeqCodec
+        // Nicole Reeyn and The Garden map ADAPTIVE via ancV2SetMap; The Garden uses AirohaPeqCodec
         assertEquals(4, DeviceProfiles.resolveBt("Nicole Reeyn").ancV2SetMap?.get(AncMode.ADAPTIVE))
         val theGarden = DeviceProfiles.resolveBt("MOONDROP The Garden")
         assertEquals(4, theGarden.ancV2SetMap?.get(AncMode.ADAPTIVE))

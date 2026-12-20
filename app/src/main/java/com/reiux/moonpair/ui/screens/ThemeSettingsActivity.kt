@@ -861,7 +861,6 @@ internal fun ThemeSettingsScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 16.dp else 18.dp),
                         ) {
-                            // Section 1: Clean 2x2 Visual Theme Preview Grid (no double-nested boxes!)
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ThemedSectionHeader(stringResource(R.string.theme_section_style))
@@ -874,10 +873,8 @@ internal fun ThemeSettingsScreen(
                                 }
                             }
 
-                            // Section 2: Display (Theme Mode, AMOLED Black, Floating Bottom Bar)
                             item { displaySection() }
 
-                            // Section 3: Unified Colors & Color Spec card (HyperOS & Material Expressive)
                             if (style == AppThemeStyle.HYPEROS || style == AppThemeStyle.EXPRESSIVE) {
                                 item { colorsSection() }
                             }
@@ -1123,7 +1120,6 @@ private fun ThemeStylePreviewGrid(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            // Miniature live-styled UI mockup
                             val previewShape = when {
                                 mini.isSharp -> RoundedCornerShape(8.dp)
                                 isHyperOsActive -> miuixShape(11.dp)
@@ -1166,7 +1162,6 @@ private fun ThemeStylePreviewGrid(
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                // Mini card header bar
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1186,7 +1181,6 @@ private fun ThemeStylePreviewGrid(
                                             .background(mini.accent),
                                     )
                                 }
-                                // Mini device control card inside mockup
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1214,7 +1208,6 @@ private fun ThemeStylePreviewGrid(
                                 }
                             }
 
-                            // Clean single-line title + check indicator
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1287,7 +1280,6 @@ private fun ThemeStylePreviewGrid(
             }
         }
 
-        // Studio Accent selector (only visible when Acoustic Studio is active)
         AnimatedVisibility(
             visible = selectedStyle == AppThemeStyle.STUDIO,
             enter = expandVertically(animationSpec = if (isExpressiveActive) motion.defaultSpatialSpec() else spring(0.85f, 450f)) +

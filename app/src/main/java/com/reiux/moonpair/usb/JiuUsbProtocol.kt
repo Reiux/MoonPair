@@ -6,7 +6,7 @@ import com.reiux.moonpair.bluetooth.PeEqCodec
 import kotlin.math.roundToInt
 
 /**
- * Jiu / CDSP 5-band USB DSP protocol over 11-byte HID interrupt transfers.
+ * Jiu / CDSP 5-band USB DSP protocol.
  * Used by: MOONDROP CHU2 DSP, MOONDROP CDSP, MOONDROP JIU, Moondrop Old Fashioned.
  *
  * Transport: 11-byte HID interrupt OUT/IN packets via bulkTransfer (300ms timeout, 3 retries).
@@ -102,7 +102,7 @@ object JiuUsbProtocol {
         if (gfRx[5] != OP_READ || qRx[5] != OP_READ) return null
         val freq = (((gfRx[10].toInt() and 0xFF) shl 8) or (gfRx[9].toInt() and 0xFF))
             .coerceIn(20, 20000)
-        // Gain is decoded strictly from signed single byte gfRx[7] / 10.0
+        // Firmware encodes gain in signed single byte gfRx[7] (0.1 dB units), ignoring gfRx[8].
         val gainDb = (gfRx[7].toInt() / 10f).coerceIn(-12f, 12f)
         val qRaw = ((qRx[8].toInt() and 0xFF) shl 8) or (qRx[7].toInt() and 0xFF)
         val q = (qRaw / 1000f).coerceIn(0.2f, 12f)

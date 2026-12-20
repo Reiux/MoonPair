@@ -1785,20 +1785,16 @@ fun AdvancedSettingsScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (isHyperOs) 12.dp else 20.dp),
                         ) {
-                            // Section 1: Collapsible Protocol Overrides (Bluetooth devices only)
                             if (showGaiaOverrides) {
                                 item { protocolOverridesSection() }
                             }
 
-                            // Section 2: Quick Settings Tiles
                             item { quickSettingsTilesSection() }
 
-                            // Section 3: Device Simulator (Debug builds only)
                             if (com.reiux.moonpair.BuildConfig.DEBUG) {
                                 item { deviceSimulatorSection() }
                             }
 
-                            // Section 4: Protocol Diagnostics
                             item { diagnosticsSection() }
                         }
                     }

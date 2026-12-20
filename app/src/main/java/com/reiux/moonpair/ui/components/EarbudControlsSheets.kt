@@ -411,7 +411,6 @@ fun AncButtonSettingsSheet(
                 )
             }
 
-            // Master enable/disable switch matching the exact 4-theme card geometry below
             val onToggleMaster: (Boolean) -> Unit = { next ->
                 masterEnabled = next
                 onApply(AncSwitchOrder.fromModes(orderedModes), enabledModes, next)

@@ -90,7 +90,6 @@ fun DrawScope.drawMonolithMatrixReveal(
 
     val beamY = scanY.coerceIn(0f, h)
     if (scanY in 1f..(h + 8.dp.toPx()) && edgeFade > 0.01f) {
-        // Trailing crimson OLED glow above the scan beam
         val glowHeight = 32.dp.toPx()
         val glowTop = (beamY - glowHeight).coerceAtLeast(0f)
         val visibleGlowHeight = (beamY - glowTop).coerceAtLeast(0f)
@@ -109,7 +108,6 @@ fun DrawScope.drawMonolithMatrixReveal(
             )
         }
 
-        // Subtle monochrome micro-highlight hairline 6dp above the beam
         val hairlineY = beamY - 6.dp.toPx()
         if (hairlineY >= 0f) {
             val highlightColor = if (isDark) Color.White else Color.Black
@@ -121,7 +119,6 @@ fun DrawScope.drawMonolithMatrixReveal(
             )
         }
 
-        // Razor-sharp crimson telemetry scan beam
         drawLine(
             color = crimsonColor.copy(alpha = 0.96f * edgeFade),
             start = Offset(0f, beamY),
@@ -129,7 +126,6 @@ fun DrawScope.drawMonolithMatrixReveal(
             strokeWidth = 2.4.dp.toPx(),
         )
 
-        // Left & right hardware reticle corner ticks
         val tickInset = 12.dp.toPx()
         val tickHalfHeight = 6.dp.toPx()
         val tickTop = (beamY - tickHalfHeight).coerceAtLeast(0f)
@@ -152,7 +148,6 @@ fun DrawScope.drawMonolithMatrixReveal(
             )
         }
 
-        // Evenly spaced dot-matrix telemetry pips riding 4dp above the scan beam
         val pipY = beamY - 4.dp.toPx()
         if (pipY >= 0f) {
             val pipSpacing = 16.dp.toPx()

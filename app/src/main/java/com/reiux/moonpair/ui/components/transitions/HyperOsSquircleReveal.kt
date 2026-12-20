@@ -19,10 +19,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * HyperOS 2/3 "Alive" Aurora Light-Beam + Liquid Glass Prism Sweep:
- * A curved, volumetric diagonal aurora curtain (indigo -> electric blue -> icy cyan -> pearlescent white)
- * glides smoothly across the viewport from the tap side, framed by a subtle Liquid Glass chromatic
- * dispersion rim (cyan / white specular core / soft violet refraction) and a trailing frosted veil.
+ * Diagonal curved glass-prism sweep reveal for HyperOS: clips [oldFrame] behind an arched
+ * frontier framed by a frosted halo and chromatic rim.
  */
 fun DrawScope.drawHyperOsSquircleReveal(
     oldFrame: ImageBitmap,
@@ -82,7 +80,6 @@ fun DrawScope.drawHyperOsSquircleReveal(
     val tangMid = (minTang + maxTang) * 0.5f
     val tangHalfSpan = (maxTang - minTang) * 0.5f + 64.dp.toPx()
 
-    // Organic HyperOS "Alive" lens bow: swells softly mid-sweep and relaxes cleanly near edges
     val envelope = sin(p * PI).toFloat().coerceIn(0f, 1f)
     val bowAmp = 54.dp.toPx() * (0.28f + 0.72f * envelope)
     val ripplePhase = p * 4.2f
@@ -93,7 +90,6 @@ fun DrawScope.drawHyperOsSquircleReveal(
     for (i in 0..segments) {
         val u = (i.toFloat() / segments) * 2f - 1f // -1..+1 across tangent span
         val tang = tangMid + u * tangHalfSpan
-        // Smooth cosine arch + gentle secondary harmonic for fluid glass-curtain feel
         val arch = cos(u * (PI * 0.5).toFloat()).coerceAtLeast(0f)
         val localProj = curProj + arch * bowAmp + sin(u * PI.toFloat() * 1.4f + ripplePhase) * rippleAmp
         val x = localProj * dx + tang * tx
