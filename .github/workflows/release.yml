@@ -51,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -227,3 +228,51 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Close Issues Marked for Next Release
+        if: env.IS_PRERELEASE != 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          RELEASE_TAG: ${{ env.RELEASE_TAG }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            const { owner, repo } = context.repo;
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              labels: "fixed-in-next-release",
+              per_page: 100,
+            });
+
+            for (const issue of openIssues) {
+              if (issue.pull_request) continue;
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `Resolved in **${tag}** — closing this now. Feel free to reopen or open a new report if you run into it again.`,
+              });
+
+              for (const label of ["fixed-in-next-release", "awaiting-confirmation"]) {
+                if ((issue.labels || []).some((l) => l.name.toLowerCase() === label)) {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number: issue.number,
+                    name: label,
+                  }).catch(() => {});
+                }
+              }
+
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: issue.number,
+                state: "closed",
+                state_reason: "completed",
+              });
+              core.info(`Closed #${issue.number} for ${tag}`);
+            }
