@@ -41,7 +41,7 @@ data class PerAppProfileRule(
     val ancModeName: String? = null,
     val eqPresetId: String? = null,
     val revertOnExit: Boolean = false,
-    // Feature #3: Device/Rig scoping & multi-field BT/USB scene actions (all default null/false for v1.0.0 migration)
+    // Device/rig scoping and multi-field BT/USB scene actions (default null/false for v1.0.0 migration)
     val deviceScopeKey: String? = null,
     val eqFlatBypass: Boolean = false,
     val btGainLevelName: String? = null,
@@ -167,7 +167,7 @@ data class AppSettings(
     // Per-app auto-profiles (opt-in, off by default)
     val perAppProfilesEnabled: Boolean = false,
     val perAppRules: List<PerAppProfileRule> = emptyList(),
-    // Feature #3: Zero-flicker playback grace-hold, built-in voice-call scene, on-connect defaults & programmable QS tiles
+    // Playback grace-hold, voice-call scene, on-connect defaults, and programmable QS tiles
     val playbackGraceHoldEnabled: Boolean = true,
     val voiceCallAutoSceneEnabled: Boolean = false,
     val onConnectScenes: Map<String, OnConnectScene> = emptyMap(),
@@ -180,7 +180,7 @@ data class AppSettings(
     // Multi-IEM "Gear Rack" virtual rigs for USB-C DACs
     val iemRigs: List<IemRigProfile> = emptyList(),
     val activeRigIdByDac: Map<String, String> = emptyMap(),
-    // Feature #5: User-imported custom FR curves bound to BT devices or USB IEM Rigs
+    // User-imported custom FR curves bound to BT devices or USB IEM Rigs
     val customFrCurves: Map<String, CustomFrCurve> = emptyMap(),
     // Advanced custom mappings (order: [Normal, ANC, Transparency, Wind])
     val customAncMapEnabled: Boolean = false,
@@ -199,7 +199,6 @@ data class AppSettings(
     val singerWhite: Boolean = false, // MOONDROP Singer: false = Black (default CDN), true = White
     val pillColorway: Int = 0, // MOONDROP Pill: 0 = Green (default CDN), 1 = Red, 2 = Black
     val nekocakeBlack: Boolean = false, // MOONDROP Nekocake: false = White (default CDN), true = Black (Kuroneko)
-    // Multi-device testing toggle in Advanced settings
     val simulateSecondEarbud: Boolean = false,
     val simulateOtherEarbuds: Boolean = false,
     val simulateOfficialUsbDacs: Boolean = false,

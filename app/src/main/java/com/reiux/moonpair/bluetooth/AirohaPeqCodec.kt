@@ -9,10 +9,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Pure-Kotlin parametric EQ biquad encoder for Airoha TWS DSPs
+ * Parametric EQ biquad encoder for Airoha TWS DSPs
  * (used by MOONDROP The Garden over GAIA Music Processing feature 0x05).
  *
- * Wire framing over GAIA Music Processing (0x05):
+ * Wire framing:
  *  - Four sample-rate blocks packed little-endian:
  *      [sampleRateCount: u16le = 4][0x00, 0x00]
  *      For each (elementId, sampleRateHz) in [(1, 44100), (2, 48000), (6, 96000), (9, 192000)]:
@@ -44,7 +44,7 @@ object AirohaPeqCodec {
     private const val CHUNK_PAYLOAD_BYTES = 63
     private const val CHUNK_PACKET_BYTES = 64
 
-    /** Airoha GAIA sample-rate table `(elementId, sampleRateHz)` in wire order. */
+    /** Wire-order sample-rate table `(elementId, sampleRateHz)` for Airoha DSP coefficient blobs. */
     val SAMPLE_RATES: List<Pair<Int, Double>> = listOf(
         1 to 44100.0,   // R441
         2 to 48000.0,   // R48
@@ -144,7 +144,6 @@ object AirohaPeqCodec {
             a2Arr[i] = (1.0 - alpha / aLin) / a0
         }
 
-        // Sort stage indices by descending sanitized gainDb, breaking ties by ascending original index
         val order = (0 until n).sortedWith(compareBy<Int> { -safeGains[it] }.thenBy { it })
 
         // Pass 1 (streaming): accumulate total frequency response and stage-0 peak without 2D stage matrices

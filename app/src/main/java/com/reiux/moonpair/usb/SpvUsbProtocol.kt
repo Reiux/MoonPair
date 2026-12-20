@@ -6,7 +6,7 @@ import com.reiux.moonpair.bluetooth.PeEqCodec
 import kotlin.math.roundToInt
 
 /**
- * SPV USB HID protocol over 64-byte HID reports.
+ * SPV USB HID protocol.
  * Used by: DAWN PRO 2, MOONRIVER 3, FreeDSP Pro, FreeDSP Mini, Rays, Marigold,
  * Position, DHA15, BLUE ROSE, ddHiFi DSP IEM - Memory, E.S.combo.
  *
@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
  *   [3] = payload length (0..60)
  *   [4..] = payload
  *
- * Supports all 3 official transports:
+ * Supports 3 USB transports:
  *   - HID_INTERRUPT: interrupt OUT/IN endpoints via bulkTransfer
  *   - HID_CONTROL:   SET_REPORT (0x21/0x09/0x024B) & GET_REPORT (0xA1/0x01/0x014B)
  *   - VENDOR_EP0:    controlTransfer OUT (0x40/0x51) & IN (0xC0/0x52) (MD-QT-072 0x35D8:0x012F)
@@ -31,7 +31,7 @@ object SpvUsbProtocol {
     }
 
     /**
-     * Wire format for SPV / JieliUSB PEQ writes (CMD 0x09):
+     * Wire format variants for SPV / JieliUSB PEQ writes (CMD 0x09):
      *   - STANDARD_BIQUAD:            [4..7]=hdr, [8..27]=Q2.30 biquad, [28..34]=params, [36]=0x07 + CMD 0x0A
      *   - COMPACT_OMIT_COEFF:         [4..7]=hdr, [8..14]=params (len=11, GM01 Pro / Gaming Maestro)
      *   - LONG_ZERO_BIQUAD_COMMIT_60: [4..7]=hdr, [8..27]=0, [28..34]=params (len=31) + CMD 0x60 (Echo-BP)
@@ -489,8 +489,7 @@ object SpvUsbProtocol {
     fun selectEqPreset(session: Session, presetIndex: Int, saveToFlash: Boolean = true): Boolean {
         val clamped = presetIndex.coerceIn(0, 7)
         val ok = writeCmd(session, CMD_EQ_PRESET, byteArrayOf(clamped.toByte()), delayMs = 30L)
-        // Preset selection only sends CMD_SAVE_PEQ_FLASH (0x01),
-        // not CMD_SAVE_DAC_ADC_FLASH (0x04), after selecting an EQ preset.
+        // Preset selection persists via CMD_SAVE_PEQ_FLASH (0x01) only, without CMD_SAVE_DAC_ADC_FLASH (0x04).
         return if (saveToFlash) ok && savePeqToFlash(session, saveDacAdc = false) else ok
     }
 
@@ -535,9 +534,9 @@ object SpvUsbProtocol {
         if (rx == null || rx.size < 15) return null
         if ((rx[5].toInt() and 0xFF) != expectedBandIdx) return null
         val declaredLen = rx[3].toInt() and 0xFF
-        // Only try full-format (offset 28) when declared length covers
-        // offset 28..34 (len >= 31) or is omitted (0), preventing trailing buffer garbage reads
-        // on COMPACT_OMIT_COEFF devices (GM01 Pro / Gaming Maestro, valid payload is 11 bytes at offset 8).
+        // Only decode full-format (offset 28) when declared length covers offset 28..34
+        // (len >= 31) or is omitted (0), preventing trailing garbage reads on COMPACT_OMIT_COEFF
+        // devices (GM01 Pro / Gaming Maestro, valid 11-byte payload at offset 8).
         if (declaredLen == 0 || declaredLen >= 31) {
             decodePeqAtOffset(rx, 28)?.let { return it }
         }

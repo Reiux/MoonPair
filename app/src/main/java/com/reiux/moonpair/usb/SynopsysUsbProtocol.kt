@@ -5,15 +5,14 @@ import com.reiux.moonpair.bluetooth.PeEqCodec
 import kotlin.math.roundToInt
 
 /**
- * Official Moondrop Synopsys / Conexant Freeman3 USB HID protocol
- * over 64-byte HID Output Reports.
+ * Synopsys / Conexant Freeman3 USB HID protocol.
  * Used by: MOONDROP ECHO-B, FreeDSP, MAY, DUSK-SP, Starlight, Click (VID 0x35D8, PID 0x1496..0x149C).
  *
  * Transport:
  *   SET_REPORT: controlTransfer(0x21, 0x09, 0x0201, interfaceIndex, msg, msg.size, 1000)
  *   GET_REPORT: controlTransfer(0xA1, 0x01, 0x0101, interfaceIndex, buf, 62, 1000)
  *
- * Packet layout (64-byte HID report, reportId=1):
+ * Packet layout (reportId=1):
  *   [0..1] = reportId (u16le, 0x0001)
  *   [2..5] = (num32bWords & 0xFF) | (commandId << 16) | ((reply & 1) << 31)  (u32le)
  *   [6..9] = appModuleId = getCafId("CTRL")                                  (u32le)
@@ -202,7 +201,7 @@ object SynopsysUsbProtocol {
         val qQ8 = (clean.q * 256.0).toLong()
         val gQ8 = (clean.gainDb * 256.0).roundToInt().toLong()
         return LongArray(13).apply {
-            this[0] = 0L // flash parameter record tag
+            this[0] = 0L // Flash parameter record tag
             this[1] = bandIndex1Based.toLong()
             this[2] = clean.freq.toLong()
             this[3] = qQ8
@@ -347,7 +346,7 @@ object SynopsysUsbProtocol {
             val coeff = PeEqCodec.encodeFreeman3Biquad(band, sampleRate)
             val words = LongArray(13).apply {
                 this[0] = 0L
-                this[1] = (i + 5).toLong() // Freeman3 band slots start at index 5
+                this[1] = (i + 5).toLong() // DSP live biquad slot offset (band index + 5)
                 this[2] = coeff.gainShift.toLong()
                 this[3] = coeff.b0.toLong()
                 this[4] = coeff.b1.toLong()

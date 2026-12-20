@@ -2131,7 +2131,7 @@ object UsbEchoAClient {
             UsbProtocolFamily.JIU -> queryJiuStatusInternal(context, addr, devId)
             UsbProtocolFamily.SYNOPSYS -> querySynopsysStatusInternal(context, addr, product, devId)
         }
-        // Auto-apply last-used IEM Rig once per USB attach (user-confirmed frictionless flow)
+        // Auto-apply the last-used IEM Rig once per USB attach
         if (devId >= 0 && lastAutoAppliedRigDevId != devId && isLinkActive() && activeDevice?.deviceId == devId) {
             lastAutoAppliedRigDevId = devId
             val dev = activeDevice

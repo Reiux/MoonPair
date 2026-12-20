@@ -23,9 +23,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Bottom-to-top luxury hi-fi dual-harmonic soundwave curtain reveal for Acoustic Studio.
- * Punches out everything below the rising primary acoustic wave from [oldFrame],
- * then overlays a refracted ghost harmonic, metallic specular aura band, and floating shimmer motes.
+ * Bottom-to-top dual-harmonic wave reveal for Acoustic Studio: clips below the rising
+ * wavefront from [oldFrame] and draws a secondary harmonic, aura band, and shimmer motes.
  */
 fun DrawScope.drawAcousticStudioWaveReveal(
     oldFrame: ImageBitmap,
@@ -189,8 +188,7 @@ fun DrawScope.drawAcousticStudioWaveReveal(
 }
 
 /**
- * Velvety metallic radial iris bloom for Acoustic Studio accent swaps (Champagne Gold <-> Studio Cyan).
- * Punches out an expanding circular iris from [oldFrame] and frames it with a dual-ring metallic halo.
+ * Expanding radial iris reveal for Acoustic Studio accent swaps, framed by a dual-ring metallic halo.
  */
 fun DrawScope.drawStudioAccentIrisReveal(
     oldFrame: ImageBitmap,
@@ -235,7 +233,6 @@ fun DrawScope.drawStudioAccentIrisReveal(
 
     if (radius <= 2f || edgeFade <= 0.01f) return
 
-    // Outer soft aura
     drawCircle(
         color = accentColor.copy(alpha = 0.24f * edgeFade),
         radius = radius,
@@ -243,7 +240,6 @@ fun DrawScope.drawStudioAccentIrisReveal(
         style = Stroke(width = 14.dp.toPx()),
     )
 
-    // Primary metallic sweep ring
     drawCircle(
         brush = Brush.sweepGradient(
             colors = listOf(
@@ -260,7 +256,6 @@ fun DrawScope.drawStudioAccentIrisReveal(
         style = Stroke(width = 2.6.dp.toPx()),
     )
 
-    // Delicate trailing inner echo ring
     drawCircle(
         color = highlightColor.copy(alpha = 0.42f * edgeFade),
         radius = (radius - 12.dp.toPx()).coerceAtLeast(1f),

@@ -395,7 +395,6 @@ fun SoundStudioScreen(
     fun handleExit() {
         isExitingStudio = true
         if (hasUserEdited || hasAuditionedPreview) {
-            // Discard unsaved live preview / Off bypass audition and restore the last committed EQ on hardware + store
             hasUserEdited = false
             hasAuditionedPreview = false
             if (latestSynopsysNeedsRestore) {
@@ -444,7 +443,6 @@ fun SoundStudioScreen(
         }
     }
 
-    // Spring-animated curve & faders
     val animatedBands = effectiveProfile.bands.mapIndexed { idx, band ->
         val animGain by animateFloatAsState(
             targetValue = band.gainDb,
@@ -839,7 +837,6 @@ fun SoundStudioScreen(
                 .padding(horizontal = outerHorizPad),
             verticalArrangement = Arrangement.spacedBy(if (isCompactPortrait || isShortLandscape) 8.dp else 10.dp),
         ) {
-            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1420,7 +1417,6 @@ fun SoundStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                // Band Number Badge
                                 when (style) {
                                     AppThemeStyle.EXPRESSIVE -> {
                                         Box(
@@ -3406,7 +3402,6 @@ private fun ExpressiveCapsuleFader(
                         val inset = if (compact) 3.dp.toPx() else 4.dp.toPx()
                         val innerW = (size.width - inset * 2f).coerceAtLeast(4.dp.toPx())
                         val fillCorner = 8.dp.toPx()
-                        // Subtle 0 dB hairline reference across continuous squircle track
                         drawLine(
                             color = tokens.fgMuted.copy(alpha = 0.45f),
                             start = Offset(inset, zeroY),
@@ -3414,7 +3409,6 @@ private fun ExpressiveCapsuleFader(
                             strokeWidth = 1.2.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
-                        // Smooth electric-blue continuous level fill from 0 dB hairline
                         val topY = minOf(thumbY, zeroY)
                         val barH = abs(thumbY - zeroY).coerceAtLeast(3.dp.toPx())
                         drawRoundRect(
@@ -3423,7 +3417,6 @@ private fun ExpressiveCapsuleFader(
                             size = Size(innerW, barH),
                             cornerRadius = CornerRadius(fillCorner, fillCorner),
                         )
-                        // Subtle horizontal grab notch (no M3 white floating circle/pill thumb)
                         val notchW = (innerW * 0.58f).coerceIn(10.dp.toPx(), 20.dp.toPx())
                         val notchH = if (isSelected) 3.dp.toPx() else 2.5.dp.toPx()
                         drawRoundRect(
@@ -3437,7 +3430,6 @@ private fun ExpressiveCapsuleFader(
                     AppThemeStyle.STUDIO -> {
                         val cx = size.width / 2f
                         val railW = if (compact) 3.dp.toPx() else 4.dp.toPx()
-                        // Recessed vertical rail
                         drawLine(
                             color = tokens.border.copy(alpha = if (tokens.isDark) 0.9f else 1f),
                             start = Offset(cx, padV),
@@ -3445,7 +3437,6 @@ private fun ExpressiveCapsuleFader(
                             strokeWidth = railW,
                             cap = StrokeCap.Butt,
                         )
-                        // +6 / 0 / -6 dB calibration ticks
                         val tickHalf = if (compact) 6.dp.toPx() else 9.dp.toPx()
                         listOf(6f, 0f, -6f).forEach { refDb ->
                             val refNorm = ((refDb - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
@@ -3459,7 +3450,6 @@ private fun ExpressiveCapsuleFader(
                                 strokeWidth = if (isZero) 1.1.dp.toPx() else 0.8.dp.toPx(),
                             )
                         }
-                        // Illuminated gradient accent bar from zeroY to thumbY
                         val barGradient = Brush.verticalGradient(
                             colors = listOf(tokens.eqCurveStart, tokens.eqCurveEnd),
                             startY = padV,
@@ -3488,7 +3478,6 @@ private fun ExpressiveCapsuleFader(
                             strokeWidth = if (isSelected) railW * 1.15f else railW * 0.95f,
                             cap = StrokeCap.Butt,
                         )
-                        // Brushed metallic horizontal rectangular fader cap with center hairline groove
                         val capW = (size.width - if (compact) 6.dp.toPx() else 10.dp.toPx())
                             .coerceIn(14.dp.toPx(), 28.dp.toPx())
                         val capH = if (isSelected) 13.dp.toPx() else 11.dp.toPx()
@@ -3526,7 +3515,6 @@ private fun ExpressiveCapsuleFader(
                     AppThemeStyle.MONOLITH -> {
                         val cx = size.width / 2f
                         val railW = 1.5.dp.toPx()
-                        // Stark thin center rail
                         drawLine(
                             color = tokens.border,
                             start = Offset(cx, padV),
@@ -3534,7 +3522,6 @@ private fun ExpressiveCapsuleFader(
                             strokeWidth = railW,
                             cap = StrokeCap.Butt,
                         )
-                        // Dot-matrix graduation dots along the rail
                         val dotStep = 10.dp.toPx()
                         var dy = padV
                         while (dy <= size.height - padV) {
@@ -3545,7 +3532,6 @@ private fun ExpressiveCapsuleFader(
                             )
                             dy += dotStep
                         }
-                        // Crisp +6, 0, -6 dB hairline ticks
                         val tickHalf = if (compact) 5.dp.toPx() else 7.dp.toPx()
                         listOf(0f, 6f, -6f).forEach { refDb ->
                             val refNorm = ((refDb - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
@@ -3558,7 +3544,6 @@ private fun ExpressiveCapsuleFader(
                                 strokeWidth = if (isZero) 1.3.dp.toPx() else 0.8.dp.toPx(),
                             )
                         }
-                        // Crisp #D71921 crimson level bar
                         drawLine(
                             color = if (isSelected) tokens.accent else tokens.accent.copy(alpha = 0.76f),
                             start = Offset(cx, zeroY),
@@ -3566,7 +3551,6 @@ private fun ExpressiveCapsuleFader(
                             strokeWidth = if (isSelected) 4.dp.toPx() else 3.dp.toPx(),
                             cap = StrokeCap.Butt,
                         )
-                        // Crisp rectangular fader bar
                         val capW = (size.width - if (compact) 6.dp.toPx() else 12.dp.toPx())
                             .coerceIn(12.dp.toPx(), 24.dp.toPx())
                         val capH = if (isSelected) 11.dp.toPx() else 9.dp.toPx()
@@ -3586,7 +3570,6 @@ private fun ExpressiveCapsuleFader(
                                 style = Stroke(width = 1.2.dp.toPx()),
                             )
                         }
-                        // Center hairline notch on rectangular fader bar
                         drawLine(
                             color = tokens.canvas,
                             start = Offset(cx - capW * 0.30f, thumbY),
@@ -3626,9 +3609,8 @@ private fun ExpressiveCapsuleFader(
 }
 
 /**
- * Audiophile-grade logarithmic frequency response graph with full decade/sub-decade
- * vertical gridlines (20–90, 100–900, 1k–9k, 10k–20k), horizontal dB gridlines,
- * Y-axis scale, active band crosshair, and spring-interpolated 160-point smooth curves.
+ * Logarithmic 20 Hz–20 kHz frequency response graph with decade/sub-decade gridlines,
+ * active band crosshair, and spring-interpolated curves.
  */
 @Composable
 internal fun AudiophileFrGraph(
@@ -3648,7 +3630,7 @@ internal fun AudiophileFrGraph(
         AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.primary
         AppThemeStyle.HYPEROS -> tokens.accent
         AppThemeStyle.STUDIO -> tokens.eqCurveStart
-        AppThemeStyle.MONOLITH -> tokens.accent // Crisp #D71921 crimson
+        AppThemeStyle.MONOLITH -> tokens.accent
     }
     val originalColor = when (style) {
         AppThemeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)
@@ -3875,7 +3857,6 @@ internal fun AudiophileFrGraph(
                     return (w * norm).toFloat()
                 }
 
-                // Subtle outer frame around plot area
                 if (style != AppThemeStyle.EXPRESSIVE) {
                     drawRect(
                         color = borderColor,
@@ -3885,7 +3866,6 @@ internal fun AudiophileFrGraph(
                     )
                 }
 
-                // Full logarithmic vertical gridlines (major decades + minor sub-decades!)
                 val majorFreqs = setOf(20, 100, 1000, 10000, 20000)
                 val allGridFreqs = listOf(
                     20, 30, 40, 50, 60, 70, 80, 90,
@@ -3904,7 +3884,6 @@ internal fun AudiophileFrGraph(
                     )
                 }
 
-                // Horizontal dB gridlines (major + minor)
                 val majorDbMarks = if (hasMeasured) listOf(-27.0, -18.0, -9.0, 0.0, 9.0, 18.0) else listOf(-12.0, -6.0, 0.0, 6.0, 12.0)
                 val minorDbMarks = if (hasMeasured) listOf(-22.5, -13.5, -4.5, 4.5, 13.5) else listOf(-9.0, -3.0, 3.0, 9.0)
                 minorDbMarks.forEach { db ->
@@ -3928,7 +3907,6 @@ internal fun AudiophileFrGraph(
                     PathEffect.dashPathEffect(floatArrayOf(10f, 7f))
                 }
 
-                // Original measured curve
                 if (originalCurve != null) {
                     val p = Path()
                     for (i in 0..steps) {
@@ -3949,7 +3927,6 @@ internal fun AudiophileFrGraph(
                     )
                 }
 
-                // Target curve
                 if (targetCurve != null) {
                     val p = Path()
                     for (i in 0..steps) {
@@ -4016,7 +3993,6 @@ internal fun AudiophileFrGraph(
                     }
 
                     AppThemeStyle.STUDIO -> {
-                        // 3-stop translucent under-curve fill
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(
@@ -4027,7 +4003,6 @@ internal fun AudiophileFrGraph(
                                 ),
                             ),
                         )
-                        // Soft luminous outer stroke halo
                         drawPath(
                             path = curvePath,
                             brush = Brush.horizontalGradient(
@@ -4038,7 +4013,6 @@ internal fun AudiophileFrGraph(
                             ),
                             style = Stroke(10.5f, cap = StrokeCap.Round),
                         )
-                        // Crisp horizontal gradient main curve
                         drawPath(
                             path = curvePath,
                             brush = Brush.horizontalGradient(listOf(tokens.eqCurveStart, tokens.eqCurveEnd)),
@@ -4047,7 +4021,6 @@ internal fun AudiophileFrGraph(
                     }
 
                     AppThemeStyle.MONOLITH -> {
-                        // Stark crisp crimson curve — zero murky blur
                         drawPath(
                             path = curvePath,
                             color = customColor,
@@ -4056,7 +4029,6 @@ internal fun AudiophileFrGraph(
                     }
                 }
 
-                // Active band individual biquad contribution + crosshair
                 if (selectedBand in profile.bands.indices) {
                     val ab = profile.bands[selectedBand]
                     val soloProfile = PeEqCodec.Profile(0f, listOf(ab))
@@ -4107,7 +4079,6 @@ internal fun AudiophileFrGraph(
                             )
                         }
                         AppThemeStyle.MONOLITH -> {
-                            // Crisp horizontal oscilloscope crosshair tick + sharp square target reticle
                             drawLine(
                                 color = tokens.accent.copy(alpha = 0.45f),
                                 start = Offset(0f, ay),
@@ -4126,7 +4097,6 @@ internal fun AudiophileFrGraph(
                     }
                 }
 
-                // Anchor nodes
                 val inactiveRadiusPx = 4.5.dp.toPx()
                 val activeBaseRadiusPx = 7.dp.toPx()
                 val activeDragRadiusPx = 7.8.dp.toPx()

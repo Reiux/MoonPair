@@ -169,7 +169,6 @@ class StudioDspEngineTest {
         val (_, report) = wb.activeAuditionProfile(c5)
         assertTrue(report.isClipping)
 
-        // Undo & Redo
         wb = wb.undo()
         assertTrue(wb.canRedo)
         wb = wb.redo()
@@ -227,7 +226,6 @@ class StudioDspEngineTest {
         assertEquals(10, finalProfile.bands.size)
         assertTrue(session.summaryDescriptor().isNotBlank())
 
-        // Step back works cleanly
         val backed = session.stepBack()
         assertEquals(5, backed.currentRound)
         assertFalse(backed.isComplete)

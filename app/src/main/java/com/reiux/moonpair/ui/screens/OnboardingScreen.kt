@@ -516,7 +516,6 @@ fun OnboardingScreen(
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = if (isWideLayout) 28.dp else 20.dp, vertical = if (isWideLayout || posture.isCompactHeight) 8.dp else 12.dp),
             ) {
-                // Top bar: Language chip on Welcome page (top-left) & Skip on top-right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -620,7 +619,6 @@ fun OnboardingScreen(
                     }
                 }
 
-                // Bottom indicator + navigation buttons (inline row in landscape/tablet)
                 val dotsRow: @Composable () -> Unit = {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -542,12 +542,10 @@ private fun RowScope.LiquidFloatingBarItem(
 }
 
 /**
- * 1:1 BakaSU / compose-miuix-ui Liquid Glass Floating Bottom Bar powered by `miuix-blur-android`:
- * - Uses `Modifier.drawBackdrop` with `padding = maxOf(padding, 40.dp.toPx())` + `vibrancy()` + `blur(4dp)` + `lens(24dp, 24dp)`
- *   so scrolling content behind the bar refracts cleanly with zero white edge glow!
- * - Uses gyroscope-tilted `BloomStroke` (`rememberDeviceTilt()` + `dualPeak = true`) on both the bar and sliding glass droplet
- * - Uses `CombinedBackdrop(pageBackdrop, tabsBackdrop)` + 7-spectrum chromatic aberration `lens` + `InnerShadow` on the droplet
- * - Gracefully falls back on Android 8–12 where `RenderEffect`/`RuntimeShader` are unavailable
+ * Liquid glass floating bottom bar powered by `miuix-blur-android`.
+ * Pads the backdrop sample by 40dp to avoid edge glow, applies gyroscope-tilted highlights
+ * and chromatic lens dispersion, and falls back on Android 8–12 where
+ * `RenderEffect`/`RuntimeShader` are unavailable.
  */
 @Composable
 fun <T> LiquidFloatingBottomBar(

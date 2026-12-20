@@ -822,7 +822,6 @@ fun IemGearRackSheet(
         }
     }
 
-    // Delete Rig confirmation dialog (prevents accidental one-tap deletion)
     val confirmRig = pendingDeleteRig ?: lastDeleteRig
     if (confirmRig != null) {
         IemRigDeleteConfirmDialog(
@@ -1043,7 +1042,7 @@ private fun IemRigEditorForm(
 
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var formFactor by remember(initial) { mutableStateOf(initial?.formFactor ?: IemFormFactor.IEM) }
-    // Defaults to Shared across all USB DACs (pinnedDacKey == null) per user decision
+    // Defaults to shared across all USB DACs (pinnedDacKey == null)
     var pinToThisDac by remember(initial) { mutableStateOf(initial?.pinnedDacKey != null) }
     var selectedPresetId by remember(initial) { mutableStateOf(initial?.peqPresetId) }
     var selectedFilter by remember(initial) { mutableStateOf(initial?.dacFilterIndex) }
@@ -1073,7 +1072,6 @@ private fun IemRigEditorForm(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        // Form factor chips
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1094,7 +1092,6 @@ private fun IemRigEditorForm(
             }
         }
 
-        // Scope toggle: Shared by default vs Pin to this DAC
         if (isHyperOs) {
             MiuixCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -1166,7 +1163,6 @@ private fun IemRigEditorForm(
             }
         }
 
-        // Capability-filtered Gain override
         if (caps.gainStyle != UsbGainStyle.NONE) {
             Text(
                 text = stringResource(R.string.device_stat_gain),
@@ -1196,7 +1192,6 @@ private fun IemRigEditorForm(
             }
         }
 
-        // Capability-filtered Amp Mode override
         if (caps.supportsAmpMode) {
             Text(
                 text = stringResource(R.string.device_stat_amp),
@@ -1225,7 +1220,6 @@ private fun IemRigEditorForm(
             }
         }
 
-        // Capability-filtered DAC Filter override
         if (caps.supportsDacFilter) {
             Text(
                 text = stringResource(R.string.device_stat_filter),
@@ -1255,7 +1249,7 @@ private fun IemRigEditorForm(
             }
         }
 
-        // Downward-only Safe Volume Cap (honest label: HW volume on Comture vs Android Media on others)
+        // Downward-only safe volume cap (hardware volume on Comture, Android media stream on other DACs)
         if (isHyperOs) {
             MiuixCard(
                 modifier = Modifier.fillMaxWidth(),

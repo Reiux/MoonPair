@@ -90,7 +90,7 @@ data class SceneDecision(
 )
 
 /**
- * Pure-JVM state machine & helpers for Feature #3:
+ * Pure-JVM state machine and helpers for scene automation:
  * - Device-scoped & Rig-scoped rule precedence (Rig > Device > Global)
  * - Playback-aware grace-hold preventing ANC/EQ flicker when multitasking while audio plays
  * - Opt-in built-in Voice Call auto-scene (zero extra permissions)
@@ -148,7 +148,6 @@ object SceneAutomationEngine {
         playbackGraceHoldEnabled: Boolean,
         isMediaAudioPlaying: Boolean,
     ): SceneDecision {
-        // 1. Voice call auto-scene takes priority and restores when call finishes
         if (voiceCallAutoSceneEnabled && isVoiceCallActive) {
             return if (!isVoiceCallSceneActive) {
                 SceneDecision(SceneDecisionType.APPLY_VOICE_CALL)
@@ -160,7 +159,6 @@ object SceneAutomationEngine {
             return SceneDecision(SceneDecisionType.REVERT_VOICE_CALL)
         }
 
-        // 2. Match per-app rule for foreground app
         val matched = foregroundPackage?.let {
             resolveMatchingRule(rules, it, activeDeviceKey, activeRigId)
         }
@@ -172,7 +170,6 @@ object SceneAutomationEngine {
             }
         }
 
-        // 3. No matching rule for foreground app
         if (activeAppliedRule != null) {
             if (activeAppliedRule.revertOnExit) {
                 if (playbackGraceHoldEnabled && isMediaAudioPlaying) {

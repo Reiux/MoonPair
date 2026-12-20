@@ -3,7 +3,7 @@ package com.reiux.moonpair.usb
 import android.hardware.usb.UsbDeviceConnection
 
 /**
- * Comture USB-C DAC protocol over 7-byte USB vendor control transfers.
+ * Comture USB-C DAC protocol.
  * Used by: MOONDROP DAWN PRO, DAWN 4.4, DAWN 3.5, Moonriver2 Ti.
  *
  * Transport (7-byte Vendor controlTransfer):

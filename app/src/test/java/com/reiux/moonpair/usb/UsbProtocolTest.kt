@@ -26,7 +26,7 @@ class UsbProtocolTest {
 
     @Test
     fun spvBiquad_matchesOfficialLibUtilsBitForBitAcrossAllFilterTypes() {
-        // Reference Q2.30 biquad vectors across peaking, low-shelf, and high-shelf filters
+        // Reference 32-bit Q30 biquad coefficient vectors for SPV USB DSP hardware.
         val cases = listOf(
             PeEqCodec.Band(1000, 0f, 0.707f, PeEqCodec.FilterType.PEAKING) to
                 intArrayOf(1073741824, -2048150602, 978803434, 2048150602, -978803434),
@@ -60,7 +60,7 @@ class UsbProtocolTest {
 
     @Test
     fun freeman3Biquad_matchesOfficialConexantGainShiftAndCoeffs() {
-        // Reference Q2.28 Conexant biquad vectors across filter types
+        // Reference Conexant/Synopsys fixed-point gain-shift and biquad coefficient vectors across 44.1/48/96 kHz.
         data class Case(
             val sr: Double,
             val band: PeEqCodec.Band,
@@ -157,7 +157,7 @@ class UsbProtocolTest {
 
     @Test
     fun jiuDecodeBand_usesSignedSingleByteGainAndIgnoresHeaderNoise() {
-        // Jiu decode only requires rx[5] == 'R' (0x52) and signed 1-byte gfRx[7] / 10.0
+        // Jiu/CDSP band readback only requires rx[5] == 'R' (0x52) and signed 1-byte rx[7] / 10.0.
         val gfRx = ByteArray(11).apply {
             this[0] = 0x00 // intentionally not 0x4B
             this[1] = 0x00 // intentionally not reg echo

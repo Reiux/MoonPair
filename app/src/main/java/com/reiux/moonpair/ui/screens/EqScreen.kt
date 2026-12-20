@@ -1065,7 +1065,6 @@ fun EqScreen(
     }
 
     val studioLauncherItems: LazyListScope.() -> Unit = {
-        // Studio Mode Entry Cards
         item {
             val isPeqReady = isHardwareReady && state.effectivePeqSupported
             val peqMinFw = state.peqRequiredFirmwareVersion
@@ -1098,7 +1097,6 @@ fun EqScreen(
                     onClick = { showPreferenceTestSheet = true },
                 )
 
-                // Feature #5: Symmetrical equal-weight QR Share / Import & Custom FR action row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1137,7 +1135,6 @@ fun EqScreen(
     }
 
     val rightPaneItems: LazyListScope.() -> Unit = {
-        // Built-in Hardware Tunings (BT) or USB Hardware DSP / Pure DAC Card
         if (state.isUsbDevice) {
             val caps = state.usbCapabilities
             val shortName = state.deviceName
@@ -1473,7 +1470,6 @@ fun EqScreen(
             }
         }
 
-        // Cross-Device PEQ Library with Squiglink .txt Import & JSON Backup/Restore
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(

@@ -241,8 +241,6 @@ private fun HyperOsProvisionAuroraBackdrop(
             label = "hyperAuroraPhase",
         ).value
     }
-    // Ambient glow palette stops:
-    // uColorBlack = (0.961, 0.157, 0.157), uColorMid = (0.604, 0.659, 0.961), uColorWhite = (0.302, 0.290, 0.843)
     val coral = Color(0xFFF52828)
     val periwinkle = Color(0xFF9AA8F5)
     val indigo = Color(0xFF4D4AD7)
@@ -322,7 +320,6 @@ internal fun HyperOsProvisionOnboarding(props: OnboardingShellProps) {
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top action bar (56dp height, 20dp horizontal padding)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -466,8 +463,6 @@ internal fun HyperOsProvisionOnboarding(props: OnboardingShellProps) {
                         onPrimaryClick = props.onForwardStep,
                         isWideLayout = props.isWideLayout,
                     ) {
-                        // Permission cards separated by 10dp vertical spacing:
-                        // individual rounded cards separated by 10dp vertical spacing!
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -528,9 +523,7 @@ internal fun HyperOsProvisionOnboarding(props: OnboardingShellProps) {
 }
 
 /**
- * Welcome layout:
- * Top spacer weight -> 90dp centered squircle icon -> 20dp -> centered title/tagline ->
- * bottom centered 70dp circular HyperOS arrow launch button!
+ * HyperOS onboarding welcome page with centered emblem and circular start button.
  */
 @Composable
 private fun HyperOsStartupPage(
@@ -640,7 +633,6 @@ private fun HyperOsStartupPage(
             }
         }
 
-        // 70dp circular start arrow button
         Box(
             modifier = Modifier.padding(top = 12.dp, bottom = if (isCompactHeight) 16.dp else 28.dp),
             contentAlignment = Alignment.Center,
@@ -666,9 +658,7 @@ private fun HyperOsStartupPage(
 }
 
 /**
- * Detail step scaffold:
- * Centered 70dp preview emblem -> centered 32sp title -> centered 14sp subtitle ->
- * scrollable content -> centered 50dp max-336dp Miuix TextButton at bottom.
+ * Shared HyperOS onboarding page layout with top emblem, scrollable body, and bottom primary action.
  */
 @Composable
 private fun HyperOsDetailPageScaffold(
@@ -799,7 +789,6 @@ private fun HyperOsDetailPageScaffold(
             }
         }
 
-        // 336dp x 50dp primary action button
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1102,9 +1091,7 @@ private fun HyperOsProvisionPermissionCard(
 }
 
 /**
- * Completion step layout:
- * Aurora glow -> 90dp centered squircle emblem -> 24sp "All set!" headline ->
- * optional quick tiles -> bottom 50dp max-336dp Miuix primary TextButton.
+ * HyperOS onboarding completion page with optional Quick Settings tile shortcuts.
  */
 @Composable
 private fun HyperOsCongratulationPage(
@@ -1249,7 +1236,7 @@ private fun HyperOsCongratulationPage(
 }
 
 // =================================================================================================
-// 2. MONOLITH ONBOARDING (1:1 Nothing X / Nothing OS industrial hardware design language)
+// 2. MONOLITH ONBOARDING
 // =================================================================================================
 
 @Composable
@@ -1302,7 +1289,6 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = if (props.isWideLayout) 28.dp else 20.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
         ) {
-            // Nothing X industrial top bar: outlined circular back or mono language badge + `01 / 05` + `SKIP`
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1414,7 +1400,6 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
 
             Spacer(Modifier.height(10.dp))
 
-            // 5-segment crisp rectangular Nothing X progress rail (zero Material dots)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1476,7 +1461,6 @@ internal fun MonolithOnboarding(props: OnboardingShellProps) {
                 }
             }
 
-            // Signature Nothing X stark inverted pill CTA (White on Black / Black on White)
             val ctaBg = if (tokens.isDark) Color(0xFFF2F0F4) else Color(0xFF06080A)
             val ctaFg = if (tokens.isDark) Color(0xFF06080A) else Color(0xFFF2F0F4)
             val primaryLabel = stringResource(
@@ -2379,7 +2363,7 @@ private fun MonolithReadyPage(
 }
 
 // =================================================================================================
-// 3. ACOUSTIC STUDIO ONBOARDING (1:1 Panasonic / Technics Audio Connect Hi-Fi design language)
+// 3. ACOUSTIC STUDIO ONBOARDING
 // =================================================================================================
 
 @Composable
@@ -2400,7 +2384,6 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
             .fillMaxSize()
             .background(tokens.canvas),
     ) {
-        // Warm Champagne Gold or Studio Cyan hi-fi listening-room spotlight behind top/center stage
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (size.width <= 0f || size.height <= 0f) return@Canvas
             val center = Offset(size.width * 0.5f, size.height * 0.28f)
@@ -2428,7 +2411,6 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = if (props.isWideLayout) 28.dp else 20.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
         ) {
-            // Technics Audio Connect minimal top bar: back / language, step indicator, skip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2551,7 +2533,6 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
 
             Spacer(Modifier.height(6.dp))
 
-            // Ultra-thin 1.5dp precision hairline progress indicator
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2605,7 +2586,6 @@ internal fun StudioOnboarding(props: OnboardingShellProps) {
                 }
             }
 
-            // Sleek full-width Technics Acoustic Studio hardware CTA
             val primaryLabel = stringResource(
                 if (page < lastPage) R.string.action_continue else R.string.action_get_started,
             )

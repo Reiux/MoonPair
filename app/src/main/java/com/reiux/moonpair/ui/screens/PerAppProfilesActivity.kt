@@ -426,7 +426,6 @@ private fun PerAppProfilesScreen(
     val botShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
 
     val controlsPaneItems: LazyListScope.() -> Unit = {
-        // Master opt-in switch card
         item {
             if (isExpressive) {
                 Surface(
@@ -570,7 +569,6 @@ private fun PerAppProfilesScreen(
             }
         }
 
-        // Behavior switches (Keep active while playing + Switch during calls) matching the active theme symmetrically
         item {
             val sceneSettings by AppPreferences.settings.collectAsState()
             val onToggleVoice: (Boolean) -> Unit = { next ->
@@ -728,7 +726,6 @@ private fun PerAppProfilesScreen(
             }
         }
 
-        // Usage Access permission card when needed
         if (!hasUsageAccess) {
             item {
                 if (isExpressive) {
@@ -1669,7 +1666,6 @@ private fun AppPickerBottomSheet(
     val botShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
 
     val searchAndListContent: @Composable ColumnScope.() -> Unit = {
-        // Search Bar
         if (isExpressive) {
             ExpressiveSearchBar(
                 query = query,
@@ -2430,7 +2426,6 @@ private fun RuleEditorDialog(
 
     val revertSection: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Only show Device / Rig Scope when the user actually has >1 device or an IEM Rig
             val showScopeSelector = (devState.knownDevices.size > 1 || appSettings.iemRigs.isNotEmpty()) && currentDeviceKey != null
             if (showScopeSelector) {
                 Text(
@@ -2464,7 +2459,6 @@ private fun RuleEditorDialog(
                 }
             }
 
-            // Extra capability-filtered BT/USB actions (only shown when connected device supports them)
             val showExtraActions = devState.isConnected && (
                 (!devState.isUsbDevice && (devState.supportsSpatial || devState.effectiveDynamicBassSupported)) ||
                     (devState.isUsbDevice && (devState.usbCapabilities.supportsAmpMode || devState.usbCapabilities.supportsMicMonitor))
@@ -2775,7 +2769,6 @@ private fun RuleEditorDialog(
             text = {
                 ApplyDeskModeDialogGravity()
                 if (isWide) {
-                    // Wide 2-Pane Split for Landscape / Tablet / Foldables
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -21,17 +21,14 @@ class SceneAutomationEngineTest {
         )
         val rules = listOf(global, device, rig)
 
-        // Rig match wins
         assertEquals(
             rig,
             SceneAutomationEngine.resolveMatchingRule(rules, "com.spotify.music", "AA:BB:CC:DD:EE:FF", "rig-b3"),
         )
-        // Device match wins when no Rig matches
         assertEquals(
             device,
             SceneAutomationEngine.resolveMatchingRule(rules, "com.spotify.music", "AA:BB:CC:DD:EE:FF", "other-rig"),
         )
-        // Global fallback wins on another device
         assertEquals(
             global,
             SceneAutomationEngine.resolveMatchingRule(rules, "com.spotify.music", "11:22:33:44:55:66", null),

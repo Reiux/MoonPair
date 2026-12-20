@@ -190,9 +190,8 @@ data class UsbCapabilities(
 }
 
 /**
- * Minimum firmware versions required for specific hardware features on a device,
- * based on per-version hardware feature support and OTA changelogs.
- * A `null` minimum means the feature was supported from initial release firmware.
+ * Minimum firmware versions required for hardware features on a device.
+ * A `null` minimum means the feature is supported from the initial release firmware.
  */
 data class FirmwareFeatureGates(
     val minDualDevice: String? = null,
@@ -306,7 +305,7 @@ object DeviceProfiles {
     val PIDS_SYNOPSYS_FREEMAN3 = 0x1495..0x149C
 
     val USB_PRODUCTS: List<UsbAudioProduct> = listOf(
-        // ── WalkPlay Scheme 11 (USB-C HID 0x3302) ──
+        // ── WalkPlay Scheme 11 (Echo-A) ──
         UsbAudioProduct(
             keyword = "ECHO-A",
             displayModel = "MOONDROP Echo-A",
@@ -317,7 +316,7 @@ object DeviceProfiles {
             fallbackImageRes = R.drawable.ic_echo_a,
         ),
 
-        // ── JieliUSB (SPV 0x4B transport; compact PEQ framing) ──
+        // ── JieliUSB (SPV 0x4B transport; compact and zero-biquad PEQ framing) ──
         UsbAudioProduct(
             keyword = "ECHO-BP",
             displayModel = "MOONDROP Echo-BP",
@@ -478,7 +477,7 @@ object DeviceProfiles {
             capabilities = UsbCapabilities.SPV_MD_QT_072,
         ),
 
-        // ── Official Moondrop Comture USB DACs ──
+        // ── Comture USB DACs ──
         UsbAudioProduct(
             keyword = "DAWN PRO",
             displayModel = "MOONDROP DAWN PRO",
@@ -504,7 +503,7 @@ object DeviceProfiles {
             capabilities = UsbCapabilities.COMTURE_DAC,
         ),
 
-        // ── Official Moondrop Jiu / CDSP 5-band USB DSP ──
+        // ── Jiu / CDSP 5-band USB DSP ──
         UsbAudioProduct(
             keyword = "CHU2 DSP",
             displayModel = "MOONDROP CHU2 DSP",
@@ -536,7 +535,7 @@ object DeviceProfiles {
             originalCurvePath = "peq-config-file/Ico7M3b8skode3vhfi2df.txt",
         ),
 
-        // ── Official Moondrop Synopsys / Conexant Freeman3 9-band USB DSP ──
+        // ── Synopsys / Conexant Freeman3 9-band USB DSP ──
         UsbAudioProduct(
             keyword = "ECHO-B",
             displayModel = "MOONDROP ECHO-B",
@@ -601,7 +600,6 @@ object DeviceProfiles {
         productName: String? = null,
         manufacturerName: String? = null,
     ): UsbAudioProduct? {
-        // 1. Exact VID + PID match
         USB_PRODUCTS.firstOrNull { it.vendorId == vendorId && it.productId == productId }?.let { return it }
 
         // 2. Product name match — ONLY for known Moondrop/DAC USB vendor IDs so unrelated
@@ -635,12 +633,11 @@ object DeviceProfiles {
                 .maxByOrNull { it.second }
                 ?.first
             if (bestByName != null) {
-                // Guard against Synopsys PIDs matching generic names or vice versa
                 return bestByName
             }
         }
 
-        // 3. Vendor-ID fallbacks for generic Moondrop USB audio hardware
+        // Vendor-ID fallbacks for unrecognized PIDs
         val rawTitle = productName?.trim().takeIf { !it.isNullOrBlank() }
 
         if (vendorId == VID_MOONDROP) {
@@ -1238,7 +1235,7 @@ object DeviceProfiles {
             supportsWearDetection = true,
             touchProtocol = TouchProtocol.MODERN_V2,
             defaultBandCount = 10,
-            // Airoha chipset: uses AirohaPeqCodec (cmd 0x06 chunks + 0x07 metadata)
+            // Airoha chipset: uses AirohaPeqCodec (GAIA 0x05 cmd 0x06 chunks + cmd 0x07 metadata)
             usesAirohaPeq = true,
         ),
         DeviceProfile(

@@ -165,10 +165,8 @@ class ThemeTransitionController(
 val LocalThemeTransitionController = staticCompositionLocalOf<ThemeTransitionController?> { null }
 
 /**
- * Zero-flicker 120fps luxury theme transition host using Compose GraphicsLayer frame snapshots.
- * Captures the outgoing theme frame into an ImageBitmap, commits the new theme immediately
- * underneath with theme-native incoming scale physics, and reveals it through each theme's
- * signature animated Canvas transition.
+ * Captures the outgoing theme frame into an ImageBitmap, commits the new theme underneath
+ * with scale motion, and reveals it through the active theme's canvas transition.
  */
 @Composable
 fun ThemeTransitionHost(
@@ -270,7 +268,6 @@ fun ThemeTransitionHost(
 
                 try {
                     coroutineScope {
-                        // Incoming layer luxury depth physics running alongside the mask reveal
                         if (startScale != 1f) {
                             launch {
                                 if (kind == ThemeRevealKind.EXPRESSIVE_BLOSSOM) {
@@ -306,7 +303,6 @@ fun ThemeTransitionHost(
                             animationSpec = tween(durationMillis = durationMs, easing = easing),
                         )
                     }
-                    // Tactile lock-in micro-tick when Monolith hardware scan completes
                     if (kind == ThemeRevealKind.MONOLITH_MATRIX) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }

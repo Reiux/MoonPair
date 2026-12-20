@@ -829,7 +829,6 @@ private fun PreferenceTestHeroEmblem(
                     val center = Offset(this.size.width / 2f, this.size.height / 2f)
                     val maxR = this.size.minDimension / 2f
                     val coreR = maxR * 0.56f
-                    // 3 staggered pulsing sonar rings
                     for (ringIdx in 0 until 3) {
                         val phase = (pulse + ringIdx / 3f) % 1f
                         val radius = coreR + (maxR - coreR) * phase
@@ -841,7 +840,6 @@ private fun PreferenceTestHeroEmblem(
                             style = Stroke(width = 1.6.dp.toPx()),
                         )
                     }
-                    // Subtle static outer acoustic guide ring
                     drawCircle(
                         color = accent.copy(alpha = 0.16f),
                         radius = maxR * 0.88f,
@@ -910,7 +908,6 @@ private fun PreferenceTestHeroEmblem(
                             center = center,
                             style = Stroke(width = 1.dp.toPx(), pathEffect = innerDash),
                         )
-                        // 4 crisp cardinal reference ticks
                         val tickOuter = maxR - 1.dp.toPx()
                         val tickInner = maxR * 0.85f
                         drawLine(crimson.copy(alpha = 0.8f), Offset(center.x, center.y - tickOuter), Offset(center.x, center.y - tickInner), strokeWidth = 1.5.dp.toPx())
