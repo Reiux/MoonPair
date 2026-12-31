@@ -40,21 +40,21 @@ body:
     validations:
       required: true
 
-  - type: checkboxes
+  - type: textarea
     id: working_features
     attributes:
       label: Working Features (Bluetooth)
-      description: Check everything that worked reliably on your device
-      options:
-        - label: Device detected & connected automatically
-        - label: Battery levels accurate (L / R / Case or Single)
-        - label: Noise Control (ANC / Normal / Transparency / Wind / Adaptive)
-        - label: Output Gain
-        - label: Touch Settings & Mode Cycle Order
-        - label: Parametric EQ (Read / Live Preview / Apply)
-        - label: Spatial Audio / Indicator LED / Prompt Sound / Dual-Device / Wear Detection
-        - label: Connection Popup, Notification Controls & Quick Settings Tiles
-        - label: Nearby Pairing Popup (unpaired detection & Connect, Android 12+)
+      description: Pre-filled automatically by MoonPair (only showing features supported by your model). If filing manually, mark `[x]` for what worked and remove items your model does not have.
+      value: |
+        - [ ] Device detected & connected automatically
+        - [ ] Battery levels accurate (L / R / Case or Single)
+        - [ ] Noise Control (ANC / Normal / Transparency / Wind / Adaptive)
+        - [ ] Output Gain
+        - [ ] Touch Settings & Mode Cycle Order
+        - [ ] Parametric EQ (Read / Live Preview / Apply)
+        - [ ] Spatial Audio / Indicator LED / Prompt Sound / Dual-Device / Wear Detection
+        - [ ] Connection Popup, Notification Controls & Quick Settings Tiles
+        - [ ] Nearby Pairing Popup (unpaired detection & Connect, Android 12+)
 
   - type: textarea
     id: issues_found
