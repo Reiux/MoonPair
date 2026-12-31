@@ -40,19 +40,19 @@ body:
     validations:
       required: true
 
-  - type: checkboxes
+  - type: textarea
     id: working_features
     attributes:
       label: Working Features (USB-C DAC / DSP)
-      description: Check everything that worked reliably on your device
-      options:
-        - label: USB device detected & permission granted cleanly
-        - label: Hardware Volume / Output Gain / Amp Mode (Class-H / Class-AB)
-        - label: DAC Digital Filters & Indicator LED
-        - label: Parametric EQ (Read / Live Preview / Apply & persists after replug)
-        - label: Reset Flat & Factory Reset (audio stays working afterward)
-        - label: Microphone Controls (Mic Gain / ENC / Mic Monitor)
-        - label: Gear Rack, Connection Popup, Notification Controls & Quick Settings Tiles
+      description: Pre-filled automatically by MoonPair (only showing features supported by your model). If filing manually, mark `[x]` for what worked and remove items your model does not have.
+      value: |
+        - [ ] USB device detected & permission granted cleanly
+        - [ ] Hardware Volume / Output Gain / Amp Mode (Class-H / Class-AB)
+        - [ ] DAC Digital Filters & Indicator LED
+        - [ ] Parametric EQ (Read / Live Preview / Apply & persists after replug)
+        - [ ] Reset Flat & Factory Reset (audio stays working afterward)
+        - [ ] Microphone Controls (Mic Gain / ENC / Mic Monitor)
+        - [ ] Gear Rack, Connection Popup, Notification Controls & Quick Settings Tiles
 
   - type: textarea
     id: issues_found
